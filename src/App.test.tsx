@@ -19,6 +19,15 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
+async function seedCompletedWorkout(name: string) {
+  const now = new Date().toISOString()
+  await workoutRepository.saveExercise({ id: 'app-seed-exercise', name: 'Push-up', measurementMode: 'reps', archived: false, createdAt: now, updatedAt: now })
+  const workout = await workoutRepository.startOrResumeWorkout(name)
+  const entry = await workoutRepository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: 'app-seed-exercise', order: 0 })
+  await workoutRepository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 10 })
+  await workoutRepository.completeWorkout(workout.id)
+}
+
 describe('app shell', () => {
   it('shows the home screen and local data notice', () => {
     render(<App />)
@@ -52,6 +61,69 @@ describe('app shell', () => {
     expect(screen.getByRole('button', { name: /start or resume workout/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /switch to dark theme/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Exercises' })).toBeEnabled()
+  })
+
+  it('shows live home stats and recent sessions for completed workouts', async () => {
+    await seedCompletedWorkout('Morning push')
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByText('workouts').previousElementSibling?.textContent).toBe('1'))
+    expect(screen.getByText('this week').previousElementSibling?.textContent).toBe('1')
+    expect(screen.getByText('day streak').previousElementSibling?.textContent).toBe('1')
+    expect(screen.getByText(/last workout/i)).toBeTruthy()
+    expect(screen.queryByText(/your first session is waiting/i)).toBeNull()
+    expect(screen.getByRole('heading', { name: /recent sessions/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /morning push/i })).toBeTruthy()
+  })
+
+  it('keeps the empty home note when there is no history', async () => {
+    render(<App />)
+
+    expect(await screen.findByText(/your first session is waiting/i)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /recent sessions/i })).toBeNull()
+  })
+
+  it('opens History from the nav and lists workouts', async () => {
+    await seedCompletedWorkout('Evening pull')
+    render(<App />)
+
+    const historyButton = screen.getByRole('button', { name: 'History' })
+    expect(historyButton).toBeEnabled()
+    fireEvent.click(historyButton)
+
+    expect(await screen.findByRole('heading', { level: 1, name: /history/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'History' }).getAttribute('aria-current')).toBe('page')
+    expect(await screen.findByRole('button', { name: /evening pull/i })).toBeTruthy()
+  })
+
+  it('opens a recent session straight into its History detail', async () => {
+    await seedCompletedWorkout('Quick legs')
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /quick legs/i }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Quick legs' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /back to history/i })).toBeTruthy()
+  })
+
+  it('updates every theme-color meta tag when the theme changes', async () => {
+    const metas = [document.createElement('meta'), document.createElement('meta')]
+    metas.forEach((meta, index) => {
+      meta.name = 'theme-color'
+      meta.content = '#123456'
+      if (index === 1) meta.media = '(prefers-color-scheme: dark)'
+      document.head.append(meta)
+    })
+    try {
+      render(<App />)
+      fireEvent.click(screen.getByRole('button', { name: /switch to dark theme/i }))
+      await waitFor(() => expect(metas.map((meta) => meta.content)).toEqual(['#111712', '#111712']))
+
+      fireEvent.click(screen.getByRole('button', { name: /switch to light theme/i }))
+      await waitFor(() => expect(metas.map((meta) => meta.content)).toEqual(['#f6f5f0', '#f6f5f0']))
+    } finally {
+      metas.forEach((meta) => meta.remove())
+    }
   })
 
   it('keeps an active stopwatch visible after navigating away from the workout page', async () => {

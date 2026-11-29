@@ -31,10 +31,12 @@ import {
 import { autoWorkoutName } from '../domain/workoutNames'
 import { normalizeBackup } from './backup'
 import { openWorkoutDatabase } from './database'
-import { SetRepository, type SetCompletionValues } from './setRepository'
+import { SetRepository, type FinishWorkoutResult, type SetCompletionValues, type SetCounts } from './setRepository'
 import { TemplateRepository } from './templateRepository'
 import { compareOrder, historyStores, newestCompletionFirst, type PreviousSetOptions } from './workoutHistory'
 import { addExerciseToWorkout, startWorkoutFromTemplate, type AddExerciseToWorkoutInput, type StartWorkoutFromTemplateOptions } from './workoutSetup'
+
+export { NoCompletedSetsError } from './setRepository'
 
 const backupStores = [...historyStores, 'exercises', 'templates', 'templateFolders', 'preferences'] as const
 
@@ -520,6 +522,14 @@ export class WorkoutRepository {
     assertValid(completed, validateWorkout)
     await db.put('workouts', completed)
     return completed
+  }
+
+  finishWorkout(workoutId: string): Promise<FinishWorkoutResult> {
+    return this.sets.finishWorkout(workoutId)
+  }
+
+  countIncompleteSets(workoutId: string): Promise<SetCounts> {
+    return this.sets.countIncompleteSets(workoutId)
   }
 
   async deleteWorkout(id: string): Promise<void> {

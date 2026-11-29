@@ -1,11 +1,30 @@
 import { createId, nowIso } from '../domain/ids'
-import type { SetEntry, SetEntryDraft, TemplateSetTarget, WorkoutExercise } from '../domain/types'
-import { assertValid, validateSetEntry } from '../domain/validation'
+import type { SetEntry, SetEntryDraft, TemplateSetTarget, Workout, WorkoutExercise } from '../domain/types'
+import { assertValid, validateSetEntry, validateWorkout } from '../domain/validation'
 import { usesLoad, usesReps, usesTime } from '../measurement'
 import { openWorkoutDatabase } from './database'
 import { compareOrder, historyStores, readPreviousSets, type HistoryStores, type HistoryTransaction, type PreviousSetOptions } from './workoutHistory'
 
 export type SetCompletionValues = Pick<TemplateSetTarget, 'reps' | 'durationSeconds' | 'loadAdjustmentKg'>
+export type SetCounts = { incomplete: number; completed: number }
+export type FinishWorkoutResult = { workout: Workout; discardedSetCount: number; removedExerciseCount: number }
+
+export class NoCompletedSetsError extends Error {
+  constructor() {
+    super('Complete at least one set before finishing the workout.')
+    this.name = 'NoCompletedSetsError'
+  }
+}
+
+function renumberSet(set: SetEntry, order: number, timestamp: string): SetEntry {
+  return set.order === order ? set : { ...set, order, updatedAt: timestamp }
+}
+
+async function readWorkoutSets(tx: HistoryTransaction<typeof historyStores>, workoutId: string) {
+  const exercises = await tx.objectStore('workoutExercises').index('by-workout').getAllKeys(workoutId)
+  const sets = tx.objectStore('sets').index('by-workout-exercise')
+  return Promise.all(exercises.map(async (id) => ({ id, sets: await sets.getAll(id) })))
+}
 
 function buildPlannedSet(
   exercise: WorkoutExercise, order: number, values: TemplateSetTarget | undefined, restPreference: number | undefined, timestamp: string,
@@ -103,7 +122,7 @@ export class SetRepository {
       await store.delete(id)
       const siblings = (await store.index('by-workout-exercise').getAll(target.workoutExerciseId)).sort(compareOrder)
       const timestamp = nowIso()
-      const renumbered = siblings.map((set, order) => set.order === order ? set : { ...set, order, updatedAt: timestamp })
+      const renumbered = siblings.map((set, order) => renumberSet(set, order, timestamp))
       await Promise.all(renumbered.filter((set, index) => set !== siblings[index]).map((set) => store.put(set)))
       await done
       return renumbered
@@ -147,6 +166,54 @@ export class SetRepository {
     assertValid(updated, (value) => validateSetEntry(value, exercise.measurementModeSnapshot))
     await Promise.all([store.put(updated), done])
     return updated
+  }
+
+  async countIncompleteSets(workoutId: string): Promise<SetCounts> {
+    const tx = (await this.database()).transaction(historyStores)
+    const [groups] = await Promise.all([readWorkoutSets(tx, workoutId), tx.done])
+    const counts: SetCounts = { incomplete: 0, completed: 0 }
+    for (const { sets } of groups) {
+      for (const set of sets) counts[set.completedAt === undefined ? 'incomplete' : 'completed']++
+    }
+    return counts
+  }
+
+  async finishWorkout(workoutId: string): Promise<FinishWorkoutResult> {
+    const tx = (await this.database()).transaction(historyStores, 'readwrite')
+    const done = tx.done
+    void done.catch(() => {})
+    const workouts = tx.objectStore('workouts')
+    const [workout, groups] = await Promise.all([workouts.get(workoutId), readWorkoutSets(tx, workoutId)])
+    if (!workout) throw new Error('Workout not found.')
+    if (!groups.some(({ sets }) => sets.some((set) => set.completedAt !== undefined))) {
+      throw new NoCompletedSetsError()
+    }
+
+    const timestamp = nowIso()
+    const updated = assertValid({ ...workout, completedAt: timestamp, updatedAt: timestamp }, validateWorkout)
+    const exercises = tx.objectStore('workoutExercises')
+    const store = tx.objectStore('sets')
+    const requests: Promise<unknown>[] = []
+    let discardedSetCount = 0
+    let removedExerciseCount = 0
+    for (const { id, sets } of groups) {
+      let order = 0
+      for (const set of sets.sort(compareOrder)) {
+        if (set.completedAt === undefined) {
+          requests.push(store.delete(set.id))
+          discardedSetCount++
+        } else {
+          const renumbered = renumberSet(set, order++, timestamp)
+          if (renumbered !== set) requests.push(store.put(renumbered))
+        }
+      }
+      if (order === 0) {
+        requests.push(exercises.delete(id))
+        removedExerciseCount++
+      }
+    }
+    await Promise.all([...requests, workouts.put(updated), done])
+    return { workout: updated, discardedSetCount, removedExerciseCount }
   }
 
   async listPreviousSets(exerciseId: string, options?: PreviousSetOptions): Promise<SetEntry[]> {

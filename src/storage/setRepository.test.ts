@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { Exercise, Workout } from '../domain/types'
 import { DomainValidationError } from '../domain/validation'
 import { closeWorkoutDatabase, openWorkoutDatabase } from './database'
-import { WorkoutRepository } from './repository'
+import { NoCompletedSetsError, WorkoutRepository } from './repository'
 import { SetRepository } from './setRepository'
 
 const timestamp = '2026-10-26T12:00:00.000Z'
@@ -247,4 +247,63 @@ it('does not seed a template or a manually added exercise unless opted in', asyn
   const added = await addExercise(session.id, other.id)
   expect(await repository.listSets(entry.id)).toEqual([])
   expect(await repository.listSets(added.id)).toEqual([])
+})
+
+it('counts planned and completed sets across a workout', async () => {
+  const other = { ...exercise, id: 'row', name: 'Row' }
+  await repository.saveExercise(exercise)
+  await repository.saveExercise(other)
+  await repository.saveWorkout(workout)
+  expect(await repository.countIncompleteSets(workout.id)).toEqual({ incomplete: 0, completed: 0 })
+  const entry = await addExercise()
+  const otherEntry = await addExercise(workout.id, other.id)
+  await repository.addPlannedSet(entry.id, { reps: 8 })
+  await repository.addPlannedSet(otherEntry.id)
+  await repository.saveSet({ workoutExerciseId: otherEntry.id, order: 3, reps: 9 })
+  const unrelated = await saveSession('unrelated', 1)
+  await repository.addPlannedSet(unrelated.id)
+
+  expect(await repository.countIncompleteSets(workout.id)).toEqual({ incomplete: 2, completed: 1 })
+})
+
+it('finishes a workout by discarding planned sets, renumbering checked sets, and removing empty exercises', async () => {
+  const others = ['row', 'squat', 'curl'].map((id) => ({ ...exercise, id, name: id }))
+  for (const item of [exercise, ...others]) await repository.saveExercise(item)
+  await repository.saveWorkout(workout)
+  const [press, row, squat, curl] = await Promise.all([exercise, ...others].map((item) => addExercise(workout.id, item.id)))
+  const first = await repository.saveSet({ workoutExerciseId: press.id, order: 0, reps: 7 })
+  await repository.addPlannedSet(press.id, { reps: 5 })
+  const last = await repository.saveSet({ workoutExerciseId: press.id, order: 4, reps: 9, restSecondsAfter: 0 })
+  const other = await repository.saveSet({ workoutExerciseId: row.id, order: 2, reps: 8 })
+  await repository.addPlannedSet(squat.id)
+  const unrelated = await saveSession('unrelated', 1)
+  const unrelatedSet = await repository.addPlannedSet(unrelated.id)
+
+  const result = await repository.finishWorkout(workout.id)
+
+  expect(result).toMatchObject({ discardedSetCount: 2, removedExerciseCount: 2 })
+  expect(result.workout).toMatchObject({ id: workout.id, completedAt: expect.any(String), updatedAt: result.workout.completedAt })
+  expect(await repository.getWorkout(workout.id)).toEqual(result.workout)
+  expect(await repository.listWorkoutExercises(workout.id)).toEqual([press, row].sort((a, b) => a.order - b.order))
+  expect(await repository.listSets(press.id)).toEqual([first, { ...last, order: 1, updatedAt: result.workout.updatedAt }])
+  expect(await repository.listSets(row.id)).toEqual([{ ...other, order: 0, updatedAt: result.workout.updatedAt }])
+  expect(await repository.listSets(squat.id)).toEqual([])
+  expect(await repository.listSets(curl.id)).toEqual([])
+  expect(await repository.listSets(unrelated.id)).toEqual([unrelatedSet])
+  expect(await repository.countIncompleteSets(workout.id)).toEqual({ incomplete: 0, completed: 3 })
+})
+
+it('leaves the workout and every row unchanged when nothing is checked', async () => {
+  await repository.saveExercise(exercise)
+  await repository.saveWorkout(workout)
+  const entry = await addExercise()
+  const planned = await repository.addPlannedSet(entry.id, { reps: 8, restSecondsAfter: 0 })
+
+  const finish = repository.finishWorkout(workout.id)
+  await expect(finish).rejects.toMatchObject({ name: 'NoCompletedSetsError' })
+  await expect(finish).rejects.toBeInstanceOf(NoCompletedSetsError)
+  expect(await repository.getWorkout(workout.id)).toEqual(workout)
+  expect(await repository.listWorkoutExercises(workout.id)).toEqual([entry])
+  expect(await repository.listSets(entry.id)).toEqual([planned])
+  expect(await repository.countIncompleteSets(workout.id)).toEqual({ incomplete: 1, completed: 0 })
 })

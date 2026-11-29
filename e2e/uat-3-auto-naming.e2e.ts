@@ -4,7 +4,7 @@ import { benchPress, completeBenchWorkout, goHome, openNav, resumeWorkout, start
 // Pin the browser time zone so the fixed clock values below are unambiguous local times.
 test.use({ timezoneId: 'America/New_York' })
 
-const earlyMorning = new Date('2026-11-29T06:30:00-05:00')
+const earlyMorning = new Date('2026-11-29T05:30:00-05:00')
 const afternoon = new Date('2026-11-29T13:00:00-05:00')
 
 /** Creates a one-exercise template through the Home "+ Template" editor. Saving creates no workout. */
@@ -35,7 +35,7 @@ test.describe('UAT-3 workout auto-naming', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
-  test('the active workout shows "Early morning workout" at 06:30 local time', async ({ page }) => {
+  test('the active workout shows "Early morning workout" at 05:30 local time', async ({ page }) => {
     await page.clock.install({ time: earlyMorning })
     await page.goto('/')
     await startEmptyWorkout(page)

@@ -151,6 +151,47 @@ describe('WorkoutRepository', () => {
     expect(await repository.listWorkoutExercises(workout.id)).toEqual([])
   })
 
+  it.each([3601, -1, 1.5, NaN, 90_000, Number.MAX_SAFE_INTEGER + 1])('rejects a default rest of %s seconds without changing preferences', async (seconds) => {
+    await repository.saveDefaultRestSeconds(75)
+
+    await expect(repository.saveDefaultRestSeconds(seconds)).rejects.toThrow('Default rest must be a whole number of seconds from 0 to 3600.')
+    expect((await repository.getPreferences()).defaultRestSeconds).toBe(75)
+  })
+
+  it.each([0, 75, 3600])('saves a default rest of %s seconds and exports it in a parseable backup', async (seconds) => {
+    await repository.saveDefaultRestSeconds(seconds)
+
+    expect((await repository.getPreferences()).defaultRestSeconds).toBe(seconds)
+    expect(parseBackup(serializeBackup(await repository.exportBackup()))).toMatchObject({
+      ok: true,
+      backup: { data: { preferences: { defaultRestSeconds: seconds } } },
+    })
+  })
+
+  it('keeps exports parseable after an attempt to save a default rest above the backup limit', async () => {
+    await repository.saveDefaultRestSeconds(75)
+    await Promise.allSettled([repository.saveDefaultRestSeconds(90_000)])
+
+    expect(parseBackup(serializeBackup(await repository.exportBackup()))).toMatchObject({
+      ok: true,
+      backup: { data: { preferences: { defaultRestSeconds: 75 } } },
+    })
+  })
+
+  it('still imports and exports legacy backups with a default rest of 86400 seconds', async () => {
+    const legacy = makeBackup({ preferences: { id: 'app', loadUnit: 'kg', defaultRestSeconds: 86_400 } })
+    const parsed = parseBackup(serializeBackup(legacy))
+    if (!parsed.ok) throw new Error(parsed.error)
+
+    await repository.importBackup(parsed.backup, 'replace')
+
+    expect((await repository.getPreferences()).defaultRestSeconds).toBe(86_400)
+    expect(parseBackup(serializeBackup(await repository.exportBackup()))).toMatchObject({
+      ok: true,
+      backup: { data: { preferences: legacy.data.preferences } },
+    })
+  })
+
   it('preserves saved preferences when seeding starter exercises', async () => {
     await repository.saveLoadUnit('lb')
     await repository.saveTheme('dark')

@@ -19,7 +19,7 @@ import type {
   WorkoutSummary,
   WorkoutTemplate,
 } from '../domain/types'
-import { assertValid, validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
+import { assertValid, MAX_DEFAULT_REST_SECONDS, validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
 import { assertValidBackup } from './backup'
 import { openWorkoutDatabase } from './database'
 
@@ -614,8 +614,8 @@ export class WorkoutRepository {
   }
 
   async saveDefaultRestSeconds(defaultRestSeconds: number): Promise<void> {
-    if (!Number.isInteger(defaultRestSeconds) || defaultRestSeconds < 0) {
-      throw new Error('Default rest must be a non-negative whole number of seconds.')
+    if (!Number.isSafeInteger(defaultRestSeconds) || defaultRestSeconds < 0 || defaultRestSeconds > MAX_DEFAULT_REST_SECONDS) {
+      throw new Error(`Default rest must be a whole number of seconds from 0 to ${MAX_DEFAULT_REST_SECONDS}.`)
     }
     const preferences = await this.getPreferences()
     await (await this.database()).put('preferences', { ...preferences, defaultRestSeconds })

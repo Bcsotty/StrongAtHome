@@ -64,8 +64,6 @@ async function addExercise(id: string) {
   fireEvent.click(await within(picker).findByRole('checkbox', { name }))
   fireEvent.click(within(picker).getByRole('button', { name: /^Add \(1\)$/ }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add exercises' })).toBeNull())
-  // The picker closes before the repository writes finish; the button stays disabled until then.
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Add exercises' })).toBeEnabled())
 }
 
 describe('WorkoutLogger', () => {
@@ -548,6 +546,64 @@ describe('WorkoutLogger', () => {
       expect(await within(picker).findByRole('checkbox', { name: 'Plank' })).toBeDisabled()
       expect(within(picker).getAllByText('Added').length).toBeGreaterThan(0)
       expect(within(picker).getByRole('checkbox', { name: 'Barbell bench press' })).toBeEnabled()
+    })
+
+    // Holds the next repository write on a promise the test resolves, so the "adding" window is observable.
+    function holdNextAdd() {
+      const realAdd = repository.addExerciseToWorkout.bind(repository)
+      let release = () => undefined as void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      vi.spyOn(repository, 'addExerciseToWorkout').mockImplementationOnce(async (input) => {
+        await gate
+        return realAdd(input)
+      })
+      return release
+    }
+
+    async function pickInPicker(name: string) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add exercises' }))
+      const picker = await screen.findByRole('dialog', { name: 'Add exercises' })
+      fireEvent.click(await within(picker).findByRole('checkbox', { name }))
+      fireEvent.click(within(picker).getByRole('button', { name: /^Add \(1\)$/ }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add exercises' })).toBeNull())
+    }
+
+    it('reopens the picker while an add is still saving and shows the pending exercise as "Added"', async () => {
+      await renderLogger()
+      await startSession()
+      const release = holdNextAdd()
+
+      await pickInPicker('Plank')
+      const button = screen.getByRole('button', { name: 'Add exercises' })
+      expect(button).toBeEnabled()
+      fireEvent.click(button)
+
+      const picker = await screen.findByRole('dialog', { name: 'Add exercises' })
+      expect(await within(picker).findByRole('checkbox', { name: 'Plank' })).toBeDisabled()
+      expect(within(picker).getByRole('checkbox', { name: 'Barbell bench press' })).toBeEnabled()
+
+      release()
+      await screen.findByRole('group', { name: 'Plank — new set' })
+      expect(within(screen.getByRole('dialog', { name: 'Add exercises' })).getByRole('checkbox', { name: 'Plank' })).toBeDisabled()
+    })
+
+    it('lets sets be entered on an existing section while another exercise is being added', async () => {
+      await renderLogger()
+      await startSession()
+      await addExercise('starter-bodyweight-squat')
+      const release = holdNextAdd()
+
+      await pickInPicker('Plank')
+      fireEvent.change(await findField('Bodyweight squat', fieldLabels.reps), { target: { value: '10' } })
+      const addSet = screen.getByRole('button', { name: /add set 1/i })
+      expect(addSet).toBeEnabled()
+      fireEvent.click(addSet)
+      const loggedSets = await screen.findByRole('list', { name: 'Sets for Bodyweight squat' })
+      expect(within(loggedSets).getAllByRole('listitem')).toHaveLength(1)
+      expect(screen.queryByRole('group', { name: 'Plank — new set' })).toBeNull() // the add is still pending
+
+      release()
+      await screen.findByRole('group', { name: 'Plank — new set' })
     })
 
     it('adds nothing when the picker is closed without choosing', async () => {

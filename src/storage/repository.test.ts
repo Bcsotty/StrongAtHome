@@ -1,9 +1,11 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { BackupData, BackupFile, Exercise, Workout } from '../domain/types'
+import { parseBackup, serializeBackup } from './backup'
 import { closeWorkoutDatabase } from './database'
 import { WorkoutRepository } from './repository'
-import type { Exercise, Workout } from '../domain/types'
 
+const databaseNames: string[] = []
 let databaseName: string
 let repository: WorkoutRepository
 const timestamp = '2026-10-26T12:00:00.000Z'
@@ -25,19 +27,34 @@ const workout: Workout = {
   updatedAt: timestamp,
 }
 
+function newDatabaseName(): string {
+  const name = `repository-test-${crypto.randomUUID()}`
+  databaseNames.push(name)
+  return name
+}
+
+function makeBackup(data: Partial<BackupData> = {}): BackupFile {
+  return {
+    app: 'strong-at-home', formatVersion: 1, exportedAt: timestamp,
+    data: { exercises: [], workouts: [], workoutExercises: [], sets: [], templates: [], ...data },
+  }
+}
+
 beforeEach(() => {
-  databaseName = `repository-test-${crypto.randomUUID()}`
+  databaseName = newDatabaseName()
   repository = new WorkoutRepository(databaseName)
 })
 
 afterEach(async () => {
-  await closeWorkoutDatabase(databaseName)
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(databaseName)
-    request.onsuccess = () => resolve()
-    request.onerror = () => reject(request.error)
-    request.onblocked = () => reject(new Error('Test database deletion was blocked.'))
-  })
+  for (const name of databaseNames.splice(0)) {
+    await closeWorkoutDatabase(name)
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name)
+      request.onsuccess = () => resolve()
+      request.onerror = () => reject(request.error)
+      request.onblocked = () => reject(new Error('Test database deletion was blocked.'))
+    })
+  }
 })
 
 describe('WorkoutRepository', () => {
@@ -107,6 +124,19 @@ describe('WorkoutRepository', () => {
     expect(set.id).toBeTruthy()
   })
 
+  it('preserves saved preferences when seeding starter exercises', async () => {
+    await repository.saveLoadUnit('lb')
+    await repository.saveTheme('dark')
+    await repository.saveDefaultRestSeconds(45)
+
+    await repository.ensureStarterExercises()
+
+    expect(await repository.getPreferences()).toMatchObject({
+      id: 'app', loadUnit: 'lb', theme: 'dark', defaultRestSeconds: 45,
+      starterExerciseIds: expect.arrayContaining(['starter-bodyweight-squat']),
+    })
+  })
+
   it('updates legacy starter categories while preserving user-edited categories', async () => {
     const oldStarter: Exercise = {
       id: 'starter-bodyweight-squat',
@@ -132,6 +162,201 @@ describe('WorkoutRepository', () => {
     expect((await repository.getExercise(oldStarter.id))?.category).toBe('Quads')
     expect((await repository.getExercise(customizedStarter.id))?.category).toBe('Chest')
     expect((await repository.getExercise(oldStarter.id))?.name).toBe('Bodyweight squat')
+  })
+
+  it('lists only completed summaries, newest completion first, with snapshot names and duration', async () => {
+    const recent = { ...workout, id: 'recent', completedAt: '2026-10-26T12:02:00.900Z' }
+    const earlier = { ...workout, id: 'earlier', startedAt: '2026-10-26T12:00:15.000Z', completedAt: '2026-10-26T12:01:00.000Z' }
+    await repository.saveWorkout(workout)
+    await repository.saveWorkout(earlier)
+    await repository.saveWorkout(recent)
+    await repository.saveExercise(exercise)
+    const pullUp = await repository.addExerciseToWorkout({ workoutId: recent.id, exerciseId: exercise.id, order: 1 })
+    await repository.saveExercise({ ...exercise, id: 'squat', name: 'Squat' })
+    await repository.addExerciseToWorkout({ workoutId: recent.id, exerciseId: 'squat', order: 0 })
+    await repository.saveSet({ workoutExerciseId: pullUp.id, order: 0, reps: 8 })
+    await repository.saveExercise({ ...exercise, name: 'Renamed' })
+
+    expect(await repository.listCompletedWorkoutSummaries()).toEqual([
+      { workout: recent, exerciseNames: ['Squat', 'Assisted pull-up'], exerciseCount: 2, setCount: 1, durationSeconds: 120 },
+      { workout: earlier, exerciseNames: [], exerciseCount: 0, setCount: 0, durationSeconds: 45 },
+    ])
+  })
+
+  it('returns workout detail in exercise and set order', async () => {
+    await repository.saveWorkout(workout)
+    await repository.saveExercise(exercise)
+    await repository.saveExercise({ ...exercise, id: 'other' })
+    const later = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 1 })
+    const earlier = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: 'other', order: 0 })
+    const second = await repository.saveSet({ workoutExerciseId: earlier.id, order: 1, reps: 6 })
+    const first = await repository.saveSet({ workoutExerciseId: earlier.id, order: 0, reps: 8 })
+
+    expect(await repository.getWorkoutDetail(workout.id)).toEqual({
+      workout,
+      exercises: [{ entry: earlier, sets: [first, second] }, { entry: later, sets: [] }],
+    })
+    expect(await repository.getWorkoutDetail('missing')).toBeUndefined()
+  })
+
+  it('reads completed exercise history in order after the catalog exercise is renamed and archived', async () => {
+    await repository.saveExercise(exercise)
+    const older = { ...workout, id: 'older', completedAt: '2026-10-26T12:01:00.000Z' }
+    const newer = { ...workout, id: 'newer', completedAt: '2026-10-26T12:02:00.000Z' }
+    await repository.saveWorkout(workout)
+    await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    await repository.saveWorkout(older)
+    const olderEntry = await repository.addExerciseToWorkout({ workoutId: older.id, exerciseId: exercise.id, order: 0 })
+    await repository.saveWorkout(newer)
+    const newerEntry = await repository.addExerciseToWorkout({ workoutId: newer.id, exerciseId: exercise.id, order: 0 })
+    const second = await repository.saveSet({ workoutExerciseId: newerEntry.id, order: 1, reps: 6 })
+    const first = await repository.saveSet({ workoutExerciseId: newerEntry.id, order: 0, reps: 8 })
+    await repository.saveExercise({ ...exercise, name: 'Renamed', archived: true, measurementMode: 'time' })
+
+    expect(await repository.getExerciseHistory(exercise.id)).toEqual([
+      { workout: newer, entry: newerEntry, sets: [first, second] },
+      { workout: older, entry: olderEntry, sets: [] },
+    ])
+    expect(newerEntry.exerciseNameSnapshot).toBe('Assisted pull-up')
+    expect(newerEntry.measurementModeSnapshot).toBe('reps-load')
+  })
+
+  it('calculates home stats for stored workouts using the supplied date', async () => {
+    const today = new Date(2026, 9, 26, 18)
+    const completion = new Date(2026, 9, 26, 17).toISOString()
+    await repository.saveWorkout({ ...workout, completedAt: completion, startedAt: completion })
+    await repository.saveWorkout({ ...workout, id: 'active' })
+
+    expect(await repository.getHomeStats(today)).toEqual({
+      completedWorkouts: 1, thisWeek: 1, dayStreak: 1, lastCompletedAt: completion,
+    })
+  })
+
+  it('round-trips all stores through JSON replace into a fresh database', async () => {
+    await repository.saveExercise(exercise)
+    await repository.saveWorkout(workout)
+    await repository.saveTheme('dark')
+    await repository.saveDefaultRestSeconds(45)
+    await repository.saveLoadUnit('lb')
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    const last = await repository.saveSet({ workoutExerciseId: entry.id, order: 2, reps: 7, loadAdjustmentKg: -2.5 })
+    const first = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5, loadAdjustmentKg: 1.25 })
+    const middle = await repository.saveSet({ workoutExerciseId: entry.id, order: 1, reps: 6, loadAdjustmentKg: 0 })
+    const completed = await repository.completeWorkout(workout.id)
+    const template = await repository.createTemplateFromWorkout(workout.id, 'Repeat')
+    const active = await repository.startOrResumeWorkout('Still logging')
+    await repository.addExerciseToWorkout({ workoutId: active.id, exerciseId: exercise.id, order: 0 })
+
+    const exported = await repository.exportBackup()
+    const parsed = parseBackup(serializeBackup(exported))
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) throw new Error(parsed.error)
+    const restored = new WorkoutRepository(newDatabaseName())
+    await restored.importBackup(parsed.backup, 'replace')
+
+    expect((await restored.exportBackup()).data).toEqual(parsed.backup.data)
+    expect(await restored.getActiveWorkout()).toEqual(active)
+    expect((await restored.getWorkoutDetail(completed.id))?.exercises[0].sets).toEqual([first, middle, last])
+    expect(await restored.listTemplates()).toEqual([template])
+    expect(await restored.getPreferences()).toEqual({ id: 'app', loadUnit: 'lb', defaultRestSeconds: 45, theme: 'dark' })
+  })
+
+  it('replaces rather than retaining records and preferences omitted from the backup', async () => {
+    await repository.saveWorkout(workout)
+    await repository.saveExercise(exercise)
+    await repository.saveTheme('dark')
+    const replacement = makeBackup({ exercises: [{ ...exercise, id: 'replacement' }] })
+
+    await repository.importBackup(replacement, 'replace')
+
+    expect((await repository.exportBackup()).data).toEqual(replacement.data)
+    expect(await repository.getPreferences()).toEqual({ id: 'app', loadUnit: 'kg' })
+  })
+
+  it('upserts merge conflicts, retains unrelated data, and unions starter IDs without replacing preferences', async () => {
+    await repository.saveExercise(exercise)
+    await repository.saveExercise({ ...exercise, id: 'unrelated' })
+    await repository.saveWorkout(workout)
+    await repository.saveTheme('dark')
+    await repository.ensureStarterExercises()
+    const existingIds = (await repository.getPreferences()).starterExerciseIds!
+    const updated = { ...exercise, name: 'Updated on another device' }
+    const completed = { ...workout, completedAt: timestamp }
+    const newActive = { ...workout, id: 'next-active' }
+    await repository.importBackup(makeBackup({
+      exercises: [updated], workouts: [completed, newActive],
+      preferences: { id: 'app', loadUnit: 'lb', theme: 'light', starterExerciseIds: [existingIds[0], 'other-starter'] },
+    }), 'merge')
+
+    expect(await repository.getExercise(exercise.id)).toEqual(updated)
+    expect(await repository.getExercise('unrelated')).toBeDefined()
+    expect(await repository.getWorkout(workout.id)).toEqual(completed)
+    expect(await repository.getActiveWorkout()).toEqual(newActive)
+    expect(await repository.getPreferences()).toEqual({
+      id: 'app', loadUnit: 'kg', theme: 'dark', starterExerciseIds: [...existingIds, 'other-starter'],
+    })
+  })
+
+  it('rejects a merge that creates a second active workout without writing other incoming records', async () => {
+    await repository.saveWorkout(workout)
+    const before = (await repository.exportBackup()).data
+    const incoming = makeBackup({ workouts: [{ ...workout, id: 'second-active' }], exercises: [exercise] })
+
+    await expect(repository.importBackup(incoming, 'merge')).rejects.toThrow(/one in-progress workout/i)
+    expect((await repository.exportBackup()).data).toEqual(before)
+  })
+
+  it('validates incoming sets against existing snapshots during merge', async () => {
+    await repository.saveWorkout(workout)
+    await repository.saveExercise(exercise)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    const set = { id: 'incoming', workoutExerciseId: entry.id, order: 0, reps: 4, createdAt: timestamp, updatedAt: timestamp }
+    await repository.importBackup(makeBackup({ sets: [set] }), 'merge')
+    expect(await repository.listSets(entry.id)).toEqual([set])
+
+    const before = (await repository.exportBackup()).data
+    await expect(repository.importBackup(makeBackup({
+      workoutExercises: [{ ...entry, measurementModeSnapshot: 'time' }],
+    }), 'merge')).rejects.toThrow(/duration|repetitions/i)
+    expect((await repository.exportBackup()).data).toEqual(before)
+  })
+
+  it('allows an absent catalog exercise but rejects dangling workout and set links', async () => {
+    const entry = {
+      id: 'entry', workoutId: workout.id, exerciseId: 'removed', order: 0,
+      exerciseNameSnapshot: 'Removed exercise', measurementModeSnapshot: 'reps' as const,
+    }
+    const set = { id: 'set', workoutExerciseId: entry.id, order: 0, reps: 5, createdAt: timestamp, updatedAt: timestamp }
+    await repository.importBackup(makeBackup({ workouts: [{ ...workout, completedAt: timestamp }], workoutExercises: [entry], sets: [set] }), 'replace')
+    expect(await repository.getExercise('removed')).toBeUndefined()
+    expect(await repository.getExerciseHistory('removed')).toMatchObject([{ entry, sets: [set] }])
+
+    const before = (await repository.exportBackup()).data
+    await expect(repository.importBackup(makeBackup({ workoutExercises: [entry] }), 'replace')).rejects.toThrow(/workout.*not found/i)
+    await expect(repository.importBackup(makeBackup({ sets: [set] }), 'replace')).rejects.toThrow(/workout exercise.*not found/i)
+    expect((await repository.exportBackup()).data).toEqual(before)
+  })
+
+  it('leaves the database unchanged when an invalid record is found during replace', async () => {
+    await repository.saveWorkout(workout)
+    await repository.saveExercise(exercise)
+    const before = (await repository.exportBackup()).data
+    const invalid = makeBackup({ exercises: [{ ...exercise, name: '' }] })
+
+    await expect(repository.importBackup(invalid, 'replace')).rejects.toThrow(/name/i)
+    expect((await repository.exportBackup()).data).toEqual(before)
+  })
+
+  it('rolls back cleared stores and queued writes when IndexedDB cannot save a record', async () => {
+    await repository.saveWorkout(workout)
+    await repository.saveExercise(exercise)
+    await repository.saveTheme('dark')
+    const before = (await repository.exportBackup()).data
+    const uncloneable = { ...exercise, legacyMetadata: () => 'not structured-cloneable' }
+    const incoming = makeBackup({ exercises: [uncloneable], workouts: [{ ...workout, id: 'replacement' }] })
+
+    await expect(repository.importBackup(incoming, 'replace')).rejects.toMatchObject({ name: 'DataCloneError' })
+    expect((await repository.exportBackup()).data).toEqual(before)
   })
 
   it('returns the most recent set only from a completed workout', async () => {

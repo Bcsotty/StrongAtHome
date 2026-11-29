@@ -41,7 +41,10 @@ export function computeActiveRest({ entries, sets, now, storedDeadline }: Comput
   if (restSeconds === undefined || !(restSeconds > 0)) return undefined
 
   const stored = storedDeadline(set.id)
-  const endsAt = stored !== undefined && Number.isFinite(stored) && stored > 0 ? stored : completedAt + restSeconds * 1000
+  // Skip / +15s only ever write a deadline at or after the completion, so an earlier one is left over from
+  // a previous completion of the same set (uncheck, then check again) and must not cancel the new rest.
+  const override = stored !== undefined && Number.isFinite(stored) && stored >= completedAt ? stored : undefined
+  const endsAt = override ?? completedAt + restSeconds * 1000
   if (endsAt <= now) return undefined
   return {
     setId: set.id,

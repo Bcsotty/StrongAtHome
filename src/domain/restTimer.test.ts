@@ -82,6 +82,13 @@ describe('computeActiveRest', () => {
     expect(rest).toMatchObject({ endsAt: T0 + 75_000, totalSeconds: 75 })
   })
 
+  it('ignores an override written before the set was (re-)completed, so re-checking a skipped set rests again', () => {
+    const rest = computeActiveRest({
+      entries: [entry('a', 60)], sets: [set('s1', 'a', { completedAt: iso(100) })], now: T0 + 105_000, storedDeadline: () => T0 + 50_000,
+    })
+    expect(rest).toMatchObject({ endsAt: T0 + 160_000, totalSeconds: 60 })
+  })
+
   it('returns undefined once an override has been skipped to the past, and ignores invalid overrides', () => {
     const base = { entries: [entry('a', 60)], sets: [set('s1', 'a')], now: T0 + 5_000 }
     expect(computeActiveRest({ ...base, storedDeadline: () => T0 + 4_000 })).toBeUndefined()

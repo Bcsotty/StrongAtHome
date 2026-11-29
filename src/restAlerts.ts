@@ -106,6 +106,15 @@ export function playRestChime(): boolean {
   }
 }
 
+/** Settings "Test sound": call from a click. Waits for the context to resume, then plays regardless of the setting. */
+export async function previewRestChime(): Promise<boolean> {
+  unlockRestAudio()
+  if (audioContext && (audioContext.state as string) !== 'running') {
+    try { await audioContext.resume() } catch { /* handled by the state check in playRestChime */ }
+  }
+  return playRestChime()
+}
+
 function vibrate() {
   try { navigator.vibrate?.(VIBRATION_PATTERN) } catch { /* unsupported or blocked */ }
 }

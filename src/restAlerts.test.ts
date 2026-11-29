@@ -83,6 +83,21 @@ describe('playRestChime', () => {
   })
 })
 
+describe('previewRestChime', () => {
+  it('unlocks, waits for the context to resume, then plays even when the sound setting is off', async () => {
+    nextState = 'suspended'
+    localStorage.setItem(REST_SOUND_STORAGE_KEY, 'false')
+    const { previewRestChime } = await load()
+    await expect(previewRestChime()).resolves.toBe(true)
+    expect(contexts[0].oscillators).toHaveLength(2)
+  })
+
+  it('reports false where Web Audio is unavailable', async () => {
+    vi.stubGlobal('AudioContext', undefined)
+    await expect((await load()).previewRestChime()).resolves.toBe(false)
+  })
+})
+
 describe('unlockRestAudio', () => {
   it('creates one context and resumes it when it is not running', async () => {
     nextState = 'suspended'

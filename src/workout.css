@@ -1,0 +1,74 @@
+/* Compact set-logging UI: ExerciseSetCard, SetRow, RestRow, SwipeToDelete. Sizes budget ~311px of card content at 375px. */
+.set-card {
+  --sc-surface: var(--paper);
+  --sc-cell: #e9eadf;
+  --sc-cell-text: var(--ink);
+  --sc-done: color-mix(in srgb, var(--lime) 60%, var(--paper));
+  --sc-line: color-mix(in srgb, var(--control-border) 55%, transparent);
+  --sc-accent: var(--green);
+  margin: 0 0 14px;
+  padding: 10px 8px 8px;
+  border: 1px solid color-mix(in srgb, var(--control-border) 40%, transparent);
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--sc-surface);
+}
+.app-shell[data-theme="dark"] .set-card { --sc-surface: #1b241d; --sc-cell: #0f1510; --sc-done: #26382a; --sc-line: #3f4d41; border-color: #303c31; }
+
+.set-card-header { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 4px; }
+.set-card-header h2 { min-width: 0; margin: 0 0 0 4px; overflow-wrap: anywhere; color: var(--sc-accent); font-size: 18px; font-weight: 800; line-height: 1.2; }
+.set-card-actions { display: flex; flex: 0 0 auto; align-items: center; }
+.set-card-icon, .set-card .menu-trigger { display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 0; border-radius: 12px; color: var(--sc-accent); background: transparent; font-size: 20px; font-weight: 800; line-height: 1; cursor: pointer; }
+.set-card-icon:disabled { color: var(--muted); opacity: .45; cursor: default; }
+.set-card .menu-list { z-index: 5; }
+
+/* Shared column template: Set | Previous | [load] | reps-or-time | check */
+.set-columns, .set-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) repeat(var(--value-cols, 1), 64px) 44px; align-items: center; column-gap: 4px; }
+.set-columns { min-height: 24px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; text-transform: uppercase; letter-spacing: .02em; }
+.set-columns span:nth-child(2) { text-align: left; padding-left: 2px; }
+
+.swipe-row { position: relative; overflow-x: clip; }
+.swipe-content { position: relative; background: var(--sc-surface); touch-action: pan-y; transition: transform .18s ease-out; }
+.swipe-content.is-dragging { transition: none; }
+.swipe-action { position: absolute; top: 0; right: 0; bottom: 0; display: flex; visibility: hidden; background: var(--danger); }
+.swipe-action.is-revealed { visibility: visible; }
+.swipe-delete { width: 100%; min-width: 88px; min-height: 44px; border: 0; color: var(--on-danger); background: var(--danger); font-size: 16px; font-weight: 800; cursor: pointer; }
+
+.set-row { min-height: 44px; border-radius: 10px; }
+.set-row.is-done { background: var(--sc-done); }
+.set-row .menu-button { justify-self: center; }
+.set-badge { padding: 0; }
+.menu-trigger.set-badge { width: 44px; height: 44px; border-radius: 10px; background: transparent; font-size: 16px; }
+.menu-trigger.set-badge > span, .set-badge.is-static { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 8px; color: var(--sc-cell-text); background: var(--sc-cell); font-size: 15px; font-weight: 800; }
+.set-badge.is-static { justify-self: center; }
+.set-row .menu-list { right: auto; left: 0; }
+.set-previous { min-width: 0; overflow: hidden; color: var(--muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.set-input:focus-visible { outline-offset: 0; }
+.set-input { width: 100%; min-width: 0; height: 36px; padding: 0 4px; border: 1px solid transparent; border-radius: 8px; color: var(--sc-cell-text); background: var(--sc-cell); font: inherit; font-size: 16px; font-weight: 700; text-align: center; }
+.set-input:disabled { opacity: 1; }
+.set-static-value { color: var(--sc-cell-text); font-size: 16px; font-weight: 700; text-align: center; }
+.set-check { display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 0; background: transparent; cursor: pointer; }
+.set-check > span, .set-check.is-static { display: grid; width: 32px; height: 32px; place-items: center; border: 2px solid var(--control-border); border-radius: 8px; color: var(--muted); background: transparent; font-size: 18px; font-weight: 800; }
+.set-check.is-static { justify-self: center; }
+/* Done = solid filled box with a bold check; not done = hollow outline (shape, not just color). */
+.set-check[aria-pressed="true"] > span, .set-row.is-done .set-check.is-static { border-color: var(--green); color: var(--on-green); background: var(--green); }
+.set-error { margin: 0 4px 4px; color: var(--danger); font-size: 13px; font-weight: 600; }
+
+/* Rest: thin line, time centered in accent text */
+.rest-row { position: relative; display: flex; height: 36px; align-items: center; justify-content: center; }
+.rest-line { position: absolute; top: 50%; right: 4px; left: 4px; height: 2px; margin-top: -1px; overflow: hidden; border-radius: 1px; background: var(--sc-line); }
+.rest-progress { display: block; height: 100%; background: var(--sc-accent); transition: width .5s linear; }
+.rest-button, .rest-input { position: relative; z-index: 1; min-width: 72px; height: 44px; margin: -4px 0; padding: 0 10px; border: 0; border-radius: 10px; color: var(--sc-accent); background: var(--sc-surface); font: inherit; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; }
+.rest-button:disabled { cursor: default; }
+.rest-row.is-counting .rest-button { color: var(--sc-accent); }
+.rest-input { width: 88px; height: 36px; margin: 0; border: 1px solid var(--control-border); font-size: 16px; text-align: center; cursor: text; }
+.rest-row.is-static .rest-time { position: relative; z-index: 1; padding: 0 10px; color: var(--sc-accent); background: var(--sc-surface); font-size: 14px; font-weight: 800; }
+
+.set-stopwatch, .set-add { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; margin-top: 6px; border: 0; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.set-stopwatch { color: var(--sc-accent); background: var(--sc-cell); font-variant-numeric: tabular-nums; }
+.set-stopwatch.is-running { color: var(--on-green); background: var(--green); }
+.set-add { color: var(--sc-accent); background: color-mix(in srgb, var(--green) 14%, var(--sc-surface)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-content, .rest-progress { transition: none; }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 export interface MenuItem {
   label: string
@@ -11,7 +11,7 @@ export interface MenuItem {
  * `label` must be distinct per owner (e.g. "Actions for Push day") so screen readers can tell menus apart.
  * Escape closes it and returns focus to the button; so do choosing an item and a second press.
  */
-export function MenuButton({ label, items }: { label: string; items: MenuItem[] }) {
+export function MenuButton({ label, items, triggerContent, triggerClassName }: { label: string; items: MenuItem[]; triggerContent?: ReactNode; triggerClassName?: string }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -62,14 +62,14 @@ export function MenuButton({ label, items }: { label: string; items: MenuItem[] 
       <button
         ref={triggerRef}
         type="button"
-        className="menu-trigger"
+        className={triggerClassName ? `menu-trigger ${triggerClassName}` : 'menu-trigger'}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <span aria-hidden="true">…</span>
+        <span aria-hidden="true">{triggerContent ?? '…'}</span>
       </button>
       {open && (
         <div id={menuId} className="menu-list" role="menu" aria-label={label} onKeyDown={onMenuKeyDown}>

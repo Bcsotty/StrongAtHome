@@ -1,0 +1,42 @@
+/* Active-workout header: sticky toolbar, title block, details sheet form, cancel button.
+   Palette comes from the theme variables on .app-shell (--ink, --muted, --green, --on-green, --danger, --control-border). */
+
+/* The toolbar sits after the scrolling .topbar, so it starts below it and pins to the top once the page scrolls past.
+   Negative side margins bleed it over the shell's 24px padding; z-index 4 stays under set menus, dialogs and sheets (5+). */
+.workout-toolbar {
+  --wh-bg: #f6f5f0;
+  position: sticky; z-index: 4; top: 0;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  min-height: 56px; margin: 0 -24px; padding: env(safe-area-inset-top) calc(24px + env(safe-area-inset-right)) 0 calc(24px + env(safe-area-inset-left));
+  border-bottom: 1px solid color-mix(in srgb, var(--control-border) 35%, transparent);
+  background: var(--wh-bg);
+}
+.app-shell[data-theme="dark"] .workout-toolbar { --wh-bg: #151c16; }
+.workout-toolbar-time { grid-column: 2; font-family: Manrope, sans-serif; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+.workout-finish-button {
+  grid-column: 3; justify-self: end;
+  min-width: 72px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px;
+  color: var(--on-green); background: var(--green); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+}
+.workout-finish-button:disabled { opacity: .6; cursor: default; }
+.workout-finish-button:focus-visible, .workout-cancel-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+.workout-title-block { padding: 14px 0 6px; }
+.workout-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.workout-title-row h1 { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 28px; line-height: 1.15; letter-spacing: -.8px; }
+.workout-title-row .menu-trigger { font-size: 22px; }
+.workout-meta-line { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+.workout-elapsed-line { font-variant-numeric: tabular-nums; }
+.workout-completed-label { font-weight: 700; color: var(--green); }
+.wh-glyph { flex: 0 0 auto; }
+
+.workout-details-form .form-label { margin-bottom: 16px; font-size: 13px; }
+.workout-details-form .form-label input, .workout-details-form .form-label textarea { font-size: 16px; }
+.workout-details-form .catalog-error { margin: 0; font-size: 14px; }
+
+.workout-cancel-button {
+  display: block; width: 100%; min-height: 48px; margin: 24px 0 0; padding: 0 16px;
+  border: 1px solid var(--danger); border-radius: 12px; color: var(--danger); background: transparent;
+  font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+}
+.workout-cancel-button:active { background: color-mix(in srgb, var(--danger) 12%, transparent); }

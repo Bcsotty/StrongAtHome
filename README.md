@@ -1,6 +1,6 @@
 # Strong at Home
 
-An iPhone-first, local-first workout log. The responsive app, exercise catalog, IndexedDB foundation, workout templates, stopwatch/rest timers, workout logging, light/dark themes, workout history, settings, JSON/CSV backup, and browser accessibility pass are implemented. Remaining work is Playwright e2e coverage, static HTTPS deployment, and real-device iPhone/VoiceOver verification; see [PLAN.md](PLAN.md#status-and-next-steps-updated-2026-11-29).
+An iPhone-first, local-first workout log. The responsive app, exercise catalog, IndexedDB foundation, workout templates, stopwatch/rest timers, workout logging, light/dark themes, workout history, settings, JSON/CSV backup, browser accessibility pass, and GitHub Pages deployment workflow are implemented. Remaining work is verifying the first live deployment, Playwright e2e specs, and real-device iPhone/VoiceOver verification; see [PLAN.md](PLAN.md#status-and-next-steps-updated-2026-11-29).
 
 ## Technology
 
@@ -33,15 +33,27 @@ An iPhone-first, local-first workout log. The responsive app, exercise catalog, 
 1. Install Node.js LTS (npm is included).
 2. Run `npm install` once.
 3. Run `npm run dev` and open the local address printed by Vite.
-4. Check changes with `npm run lint`, `npm test`, and `npm run build`.
+4. Check changes with `npm run lint`, `npm test`, and `npm run build`. See [docs/TESTING.md](docs/TESTING.md) for test conventions, IndexedDB isolation, and accessible locators.
 5. Run `npm run preview` to serve the production build locally for QA.
 6. Run `node scripts/generate-icons.mjs` to regenerate the PNG icons from `scripts/icon-source.svg`. It needs Edge, Chrome, or Chromium; set `BROWSER_PATH` to override the browser location.
 
 The development server is for local development only. Do not expose it to the internet or use it as production hosting.
 
+## Deploy
+
+GitHub Pages is configured for the public repository [`github.com/Bcsotty/StrongAtHome`](https://github.com/Bcsotty/StrongAtHome) with the Pages source set to **GitHub Actions** and target URL [`https://bcsotty.github.io/StrongAtHome/`](https://bcsotty.github.io/StrongAtHome/).
+
+- Pushing to `master` triggers [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which runs `npm run lint` and `npm test`, builds with `BASE_PATH=/StrongAtHome/` (`vite.config.ts` reads `BASE_PATH` for Vite, manifest, and Workbox paths), copies `dist/index.html` to `dist/404.html`, and deploys `dist/` to GitHub Pages.
+- To build and preview the subpath configuration locally in PowerShell:
+
+```powershell
+$env:BASE_PATH='/StrongAtHome/'; npm run build
+npx vite preview --base /StrongAtHome/
+```
+
 ## Test on iPhone
 
-Deploy the production `dist/` output to static hosting that provides HTTPS. Do not deploy workout data, credentials, or a database; the site is static and contains only public app files. On iPhone, open the HTTPS URL in Safari, use Share → Add to Home Screen, launch the installed app, and verify it once online before testing offline. PWA install behavior can vary between iOS versions; verify the target device directly.
+Open the HTTPS deployment at [`https://bcsotty.github.io/StrongAtHome/`](https://bcsotty.github.io/StrongAtHome/) (or another static HTTPS host serving `dist/`) in Safari on iPhone, use Share → Add to Home Screen, launch the installed app, and verify it once online before testing offline. Do not deploy workout data, credentials, or a database; the site is static and contains only public app files. PWA install behavior can vary between iOS versions; verify the target device directly.
 
 The app's records will be stored per-site in that iPhone browser profile. They will not automatically appear on a computer or another device. Settings → Backup & export provides **Download backup (JSON)** (restorable) and **Download workout history (CSV)** (for spreadsheets). On iPhone, the share sheet lets you Save to Files. Restore with **Choose backup file**. Make regular JSON backups; Settings shows a reminder when your last JSON backup is more than 7 days old. Clearing website data or losing the device can remove local records.
 
@@ -51,4 +63,9 @@ The app's records will be stored per-site in that iPhone browser profile. They w
 - iOS may evict storage for sites not added to the Home Screen. Install the app and use **Keep data on this device** in Settings (shown when the browser supports it and persistence isn't already granted).
 - The theme-color follows the in-app theme.
 - Verified in headless Edge at 390×844 (light and dark), including dialog and timer checks, but not yet verified on a real iPhone (iOS Safari, Home Screen install, offline/airplane mode, share-sheet export, safe areas, or VoiceOver).
-- Automated unit and component tests run with Vitest (`npm test`); Playwright end-to-end tests are not yet installed.
+- Automated unit and component tests run with Vitest (`npm test`); `@playwright/test` (`^1.65.1`) is installed in `package.json`, but no e2e specs or `test:e2e` script exist on `master` yet.
+
+### Security
+
+- `npm audit` shows 4 moderate findings, all in dev/build tooling (`vite-plugin-pwa` → `workbox-build` → `glob`/`minimatch`). They are not shipped in the browser bundle and are accepted until Workbox updates; updating `eslint` and `typescript-eslint` resolved the other 8 findings.
+- The app shares the `bcsotty.github.io` origin with the owner's other GitHub Pages site. Client storage is namespaced (`strong-at-home-` `localStorage` keys, `strong-at-home` IndexedDB database, and `strong-at-home` Workbox cache), but scripts on the same origin can technically read it. Because the owner controls every site on `bcsotty.github.io`, this is accepted.

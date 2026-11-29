@@ -63,3 +63,49 @@
 .editor-actions { display: flex; gap: 10px; padding-bottom: 8px; }
 .editor-actions .cancel-button, .editor-actions .save-button { flex: 1; min-height: 48px; margin: 0; font-size: 16px; }
 .editor-exercise-actions button:focus-visible, .editor-set-remove:focus-visible, .editor-add-set:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* ---- Home dashboard ---- */
+.welcome { padding-bottom: 8px; }
+.quick-start { padding: 4px 0 8px; }
+.dashboard-heading { margin: 6px 0 10px; font-family: Manrope, sans-serif; font-size: 22px; letter-spacing: -.6px; }
+.quick-start .start-button { margin-top: 0; }
+.start-button-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.start-button-name { overflow: hidden; font-size: 13px; font-weight: 500; opacity: .9; text-overflow: ellipsis; white-space: nowrap; }
+.start-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+.templates-section { margin-top: 22px; }
+.templates-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; }
+.templates-heading .dashboard-heading { margin: 0; }
+.templates-heading-actions { display: flex; gap: 8px; }
+.template-heading-button { min-height: 44px; padding: 0 14px; border: 1px solid var(--control-border); border-radius: 12px; color: var(--green); background: transparent; font-size: 16px; font-weight: 700; cursor: pointer; }
+.template-heading-button.is-primary { border-color: var(--green); color: var(--on-green); background: var(--green); }
+.template-heading-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.template-folder { margin-top: 10px; }
+.template-folder-header { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.template-folder-toggle { display: flex; flex: 1; min-width: 0; min-height: 44px; align-items: center; gap: 8px; padding: 0; border: 0; color: var(--ink); background: transparent; text-align: left; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; overflow-wrap: anywhere; }
+.template-folder-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.template-folder-chevron { width: 16px; flex: 0 0 auto; color: var(--muted); }
+.template-folder-empty { margin: 4px 0 8px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+
+.template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.template-card { position: relative; display: flex; min-width: 0; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--control-border); border-radius: 16px; background: var(--paper); }
+.template-card:focus-within { border-color: var(--focus); }
+.template-card-open { min-height: 44px; margin: 0; padding: 0 44px 0 0; border: 0; color: var(--ink); background: transparent; text-align: left; font-family: Manrope, sans-serif; font-size: 16px; font-weight: 800; letter-spacing: -.3px; overflow-wrap: anywhere; cursor: pointer; }
+/* The name button covers the whole card, so the card is one tap target; the menu sits above it. */
+.template-card-open::after { content: ''; position: absolute; inset: 0; border-radius: 16px; }
+.template-card-open:focus-visible { outline: none; }
+.template-card-open:focus-visible::after { outline: 3px solid var(--focus); outline-offset: 2px; }
+.template-card-menu { position: absolute; z-index: 1; top: 2px; right: 2px; }
+.template-card-summary { display: -webkit-box; margin: 0; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+.template-card-last { margin: auto 0 0; padding-top: 2px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.move-list { margin: 0; padding: 0; list-style: none; }
+.move-option { display: flex; width: 100%; min-height: 48px; align-items: center; padding: 0 4px; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--control-border) 40%, transparent); color: var(--ink); background: transparent; text-align: left; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.move-option[aria-current="true"] { color: var(--green); font-weight: 800; }
+.move-option[aria-current="true"]::after { content: '✓'; margin-left: auto; }
+.move-option:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.add-exercises-button { width: 100%; min-height: 48px; margin: 0; font-size: 16px; }
+.app-shell[data-theme="dark"] .template-card, .app-shell[data-theme="dark"] .editor-exercise { border-color: #3a473b; background: #1b241d; }
+.app-shell[data-theme="dark"] .menu-list { border-color: #3a473b; background: #202a21; box-shadow: 0 12px 32px #000a; }
+.app-shell[data-theme="dark"] .sheet { background: #1b241d; }
+@media (max-width: 370px) { .templates-heading-actions { width: 100%; } .templates-heading-actions .template-heading-button { flex: 1; } }

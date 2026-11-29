@@ -1,8 +1,8 @@
 import { expect, type Download, type Locator, type Page, type TestInfo } from '@playwright/test'
 
 /*
- * Every interaction with the start-workout and add-exercise screens lives in this file.
- * The Home/start redesign will change these flows; specs should only call the helpers below.
+ * Every interaction with the start-workout and add-exercise flows lives in this file, so specs
+ * only call the helpers below when the Home dashboard or the exercise picker change.
  */
 
 export type NavLabel = 'Home' | 'History' | 'Exercises' | 'Settings'
@@ -24,18 +24,25 @@ export async function goHome(page: Page): Promise<void> {
   await expect(page.getByRole('region', { name: 'Workout summary' })).toBeVisible()
 }
 
-/** Starts an empty workout from Home and waits until the workout screen is ready to add exercises. */
+/** Starts an empty workout from the Home dashboard and waits until the workout screen is ready to add exercises. */
 export async function startEmptyWorkout(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Start or resume workout' }).click()
-  await page.getByRole('button', { name: 'Start workout', exact: true }).click()
+  await page.getByRole('button', { name: 'Start an empty workout' }).click()
   await expect(page.getByRole('heading', { level: 1, name: /Let’s get to it/ })).toBeVisible()
 }
 
-/** Adds an exercise from the library to the open workout and waits for its new-set entry group. */
+/** From Home, opens the in-progress workout (the quick-start button becomes "Resume workout"). */
+export async function resumeWorkout(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Resume workout' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /Let’s get to it/ })).toBeVisible()
+}
+
+/** Adds an exercise to the open workout through the "Add exercises" picker and waits for its new-set entry group. */
 export async function addExercise(page: Page, exerciseName: string): Promise<void> {
-  const option = page.getByLabel('Choose an exercise').locator('option').filter({ hasText: new RegExp(`^${exerciseName} · `) })
-  await page.getByLabel('Choose an exercise').selectOption(await option.getAttribute('value') ?? '')
-  await page.getByRole('button', { name: 'Add exercise section' }).click()
+  await page.getByRole('button', { name: 'Add exercises' }).click()
+  const picker = page.getByRole('dialog', { name: 'Add exercises' })
+  await picker.getByRole('searchbox', { name: 'Search exercises' }).fill(exerciseName)
+  await picker.getByRole('checkbox', { name: exerciseName, exact: true }).check()
+  await picker.getByRole('button', { name: /^Add \(1\)$/ }).click()
   await expect(setEntryGroup(page, exerciseName)).toBeVisible()
 }
 

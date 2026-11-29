@@ -6,8 +6,12 @@ import type { TemplateFolder, TemplateSummary } from './domain/types'
 import { MoveTemplateSheet } from './MoveTemplateSheet'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 import type { TemplateCardActions } from './TemplateCard'
+import { TemplateDragGhost } from './TemplateDragGhost'
 import { TemplateFolderSection } from './TemplateFolderSection'
 import { TemplatePreview } from './TemplatePreview'
+import { UNFILED_DROP_KEY, dropKeyFor, dropStateFor, folderIdForDropKey, moveAnnouncement } from './templateDrag'
+import { templateExerciseSummary } from './templateFormat'
+import { useTemplateDrag } from './useTemplateDrag'
 import { useTemplateLibrary } from './useTemplateLibrary'
 
 /**
@@ -27,6 +31,7 @@ export function HomeDashboard({ repository = workoutRepository, onOpenWorkout, o
   const [now] = useState(() => new Date())
   const [previewId, setPreviewId] = useState<string>()
   const [movingId, setMovingId] = useState<string>()
+  const [announcement, setAnnouncement] = useState('')
 
   const findSummary = (id: string | undefined) => data?.summaries.find((item) => item.template.id === id)
   const preview = findSummary(previewId)
@@ -70,6 +75,19 @@ export function HomeDashboard({ repository = workoutRepository, onOpenWorkout, o
     if (confirmed) await actions.deleteTemplate(template.id)
   }
 
+  /** Drag-and-drop move; "Move to folder" in the card menu remains the accessible equivalent. */
+  async function dropTemplate(templateId: string, dropKey: string) {
+    const summary = findSummary(templateId)
+    const destination = dropKey === UNFILED_DROP_KEY ? undefined : data?.folders.find((folder) => folder.id === dropKey)
+    if (!summary || (dropKey !== UNFILED_DROP_KEY && !destination)) return
+    if (await actions.moveTemplate(templateId, folderIdForDropKey(dropKey))) {
+      setAnnouncement(moveAnnouncement(summary.template.name, destination?.name ?? 'My templates'))
+    }
+  }
+
+  const { drag, containerProps } = useTemplateDrag({ onDrop: (templateId, dropKey) => void dropTemplate(templateId, dropKey) })
+  const dragged = drag && findSummary(drag.templateId)
+
   const cardActions: TemplateCardActions = {
     onOpen: ({ template }) => setPreviewId(template.id),
     onEdit: ({ template }) => onEditTemplate(template.id),
@@ -103,7 +121,7 @@ export function HomeDashboard({ repository = workoutRepository, onOpenWorkout, o
         )}
       </section>
 
-      <section className="templates-section" aria-labelledby="templates-title">
+      <section className="templates-section" aria-labelledby="templates-title" data-dragging={drag ? "" : undefined} {...containerProps}>
         <div className="templates-heading">
           <h2 id="templates-title" className="dashboard-heading">Templates</h2>
           <div className="templates-heading-actions">
@@ -124,6 +142,9 @@ export function HomeDashboard({ repository = workoutRepository, onOpenWorkout, o
             items={items}
             now={now}
             cardActions={cardActions}
+            dropKey={folder.id}
+            dropState={dropStateFor(drag, folder.id)}
+            liftedTemplateId={drag?.templateId}
             menu={{
               label: `Actions for folder ${folder.name}`,
               items: [
@@ -133,9 +154,14 @@ export function HomeDashboard({ repository = workoutRepository, onOpenWorkout, o
             }}
           />
         ))}
-        {groups && groups.unfiled.length > 0 && (
-          <TemplateFolderSection title="My templates" listLabel="My templates" items={groups.unfiled} now={now} cardActions={cardActions} />
+        {groups && (groups.unfiled.length > 0 || drag) && (
+          <TemplateFolderSection
+            title="My templates" listLabel="My templates" items={groups.unfiled} now={now} cardActions={cardActions}
+            dropKey={dropKeyFor(undefined)} dropState={dropStateFor(drag, dropKeyFor(undefined))} liftedTemplateId={drag?.templateId}
+          />
         )}
+        <p className="sr-only" role="status">{announcement}</p>
+        {drag && dragged && <TemplateDragGhost drag={drag} name={dragged.template.name} summary={templateExerciseSummary(dragged.template)} />}
       </section>
 
       {preview && data && (

@@ -191,8 +191,9 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
     if (!activeWorkout || !selectedExercise) return
     setBusy(true)
     setError('')
+    let entry: WorkoutExercise
     try {
-      const entry = await repository.addExerciseToWorkout({
+      entry = await repository.addExerciseToWorkout({
         workoutId: activeWorkout.id,
         exerciseId: selectedExercise.id,
         order: workoutExercises.length,
@@ -209,17 +210,42 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
         notes: '',
         restAfterSeconds: firstTarget.restSecondsAfter?.toString() ?? '',
       } : emptySet }))
+      setError('Exercise added.')
+    } catch {
+      setError('Could not add that exercise. Please try again.')
+      setBusy(false)
+      return
+    }
+    setBusy(false)
+    void loadExerciseHistory(entry)
+  }
+
+  // Optional enrichment (last set, personal bests). Runs after the section is usable so it never
+  // blocks set entry, never reports failures, and never overwrites newer state.
+  async function loadExerciseHistory(entry: WorkoutExercise) {
+    try {
       const [recent, bests] = await Promise.all([
         repository.getRecentSetForExercise(entry.exerciseId),
         repository.getExercisePersonalBests(entry.exerciseId),
       ])
-      setRecentSets((current) => ({ ...current, [entry.exerciseId]: recent }))
-      setPersonalBests((current) => ({ ...current, [entry.exerciseId]: bests }))
-      setError('Exercise added.')
+      setRecentSets((current) => entry.exerciseId in current ? current : { ...current, [entry.exerciseId]: recent })
+      setPersonalBests((current) => {
+        const live = current[entry.exerciseId]
+        if (!live) return { ...current, [entry.exerciseId]: bests }
+        // A set was saved before history arrived: keep the larger best for each metric.
+        const larger = (a?: number, b?: number) => a === undefined || b === undefined ? a ?? b : Math.max(a, b)
+        return {
+          ...current,
+          [entry.exerciseId]: {
+            ...bests,
+            maxReps: larger(bests.maxReps, live.maxReps),
+            longestDurationSeconds: larger(bests.longestDurationSeconds, live.longestDurationSeconds),
+            greatestLoadAdjustmentKg: larger(bests.greatestLoadAdjustmentKg, live.greatestLoadAdjustmentKg),
+          },
+        }
+      })
     } catch {
-      setError('Could not add that exercise. Please try again.')
-    } finally {
-      setBusy(false)
+      // History is optional; the section stays fully usable without it.
     }
   }
 

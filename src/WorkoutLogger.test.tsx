@@ -112,6 +112,32 @@ describe('WorkoutLogger', () => {
     expect((await repository.listSets(sections[0].id)).map((set) => set.reps)).toEqual([12, 10])
   })
 
+  it('lets a set be saved immediately after adding an exercise while history is still loading', async () => {
+    await renderLogger()
+    await startSession()
+    let releaseHistory: () => void = () => undefined
+    const historyGate = new Promise<void>((resolve) => { releaseHistory = resolve })
+    const recent = repository.getRecentSetForExercise.bind(repository)
+    const bests = repository.getExercisePersonalBests.bind(repository)
+    vi.spyOn(repository, 'getRecentSetForExercise').mockImplementation(async (id) => { await historyGate; return recent(id) })
+    vi.spyOn(repository, 'getExercisePersonalBests').mockImplementation(async (id) => { await historyGate; return bests(id) })
+
+    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), { target: { value: 'starter-bodyweight-squat' } })
+    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    const reps = await screen.findByLabelText(/bodyweight squat reps/i)
+    await waitFor(() => expect(screen.getByRole('button', { name: /add set 1/i })).toBeEnabled())
+    fireEvent.change(reps, { target: { value: '12' } })
+    fireEvent.click(screen.getByRole('button', { name: /add set 1/i }))
+
+    await waitFor(async () => {
+      const workoutId = (await repository.listWorkouts())[0].id
+      const section = (await repository.listWorkoutExercises(workoutId))[0]
+      expect(await repository.listSets(section.id)).toHaveLength(1)
+    })
+    releaseHistory()
+    expect(await screen.findByRole('button', { name: /add set 2/i })).toBeTruthy()
+  })
+
   it('can start a workout when crypto.randomUUID is unavailable on a local HTTP origin', async () => {
     await renderLogger()
     vi.stubGlobal('crypto', {

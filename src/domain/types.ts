@@ -94,6 +94,65 @@ export interface AppPreferences {
   theme?: ThemePreference
 }
 
+export interface WorkoutSummary {
+  workout: Workout
+  exerciseNames: string[]
+  exerciseCount: number
+  setCount: number
+  durationSeconds?: number
+}
+
+export interface WorkoutDetailExercise {
+  entry: WorkoutExercise
+  sets: SetEntry[]
+}
+
+export interface WorkoutDetail {
+  workout: Workout
+  exercises: WorkoutDetailExercise[]
+}
+
+export interface ExerciseHistorySession {
+  workout: Workout
+  entry: WorkoutExercise
+  sets: SetEntry[]
+}
+
+export interface HomeStats {
+  completedWorkouts: number
+  thisWeek: number
+  dayStreak: number
+  lastCompletedAt?: string
+}
+
+export interface BackupData {
+  exercises: Exercise[]
+  workouts: Workout[]
+  workoutExercises: WorkoutExercise[]
+  sets: SetEntry[]
+  templates: WorkoutTemplate[]
+  preferences?: AppPreferences
+}
+
+export interface BackupFile {
+  app: 'strong-at-home'
+  formatVersion: 1
+  exportedAt: string
+  data: BackupData
+}
+
+export type ImportMode = 'merge' | 'replace'
+
+export interface BackupPreview {
+  exercises: number
+  workouts: number
+  completedWorkouts: number
+  sets: number
+  templates: number
+  exportedAt: string
+  conflicts: number
+}
+
 export interface SetEntryDraft {
   workoutExerciseId: string
   order: number

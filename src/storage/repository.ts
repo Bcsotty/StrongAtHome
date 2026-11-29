@@ -1,19 +1,55 @@
 import { createId, nowIso } from '../domain/ids'
 import { buildStarterExerciseRecords, legacyStarterCategories } from '../domain/starterExercises'
+import { calculateHomeStats } from '../domain/stats'
 import type {
   AppPreferences,
-  ExercisePersonalBests,
+  BackupFile,
   Exercise,
+  ExerciseHistorySession,
+  ExercisePersonalBests,
+  HomeStats,
+  ImportMode,
   LoadUnit,
   SetEntry,
   SetEntryDraft,
   ThemePreference,
   Workout,
+  WorkoutDetail,
   WorkoutExercise,
+  WorkoutSummary,
   WorkoutTemplate,
 } from '../domain/types'
 import { assertValid, validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
+import { assertValidBackup } from './backup'
 import { openWorkoutDatabase } from './database'
+
+const historyStores = ['workouts', 'workoutExercises', 'sets'] as const
+const backupStores = [...historyStores, 'exercises', 'templates', 'preferences'] as const
+
+function recordsById<T extends { id: string }>(existing: readonly T[], incoming: readonly T[]): Map<string, T> {
+  const records = new Map(existing.map((record) => [record.id, record]))
+  for (const record of incoming) records.set(record.id, record)
+  return records
+}
+
+function mergePreferences(existing?: AppPreferences, incoming?: AppPreferences): AppPreferences | undefined {
+  if (!existing || !incoming?.starterExerciseIds) return existing ?? incoming
+  return {
+    ...existing,
+    starterExerciseIds: [...new Set([...(existing.starterExerciseIds ?? []), ...incoming.starterExerciseIds])],
+  }
+}
+
+const compareOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
+
+function completionSortTime(workout: Workout): number {
+  const completed = Date.parse(workout.completedAt ?? '')
+  return Number.isFinite(completed) ? completed : Date.parse(workout.startedAt)
+}
+
+function newestCompletionFirst(a: Workout, b: Workout): number {
+  return (completionSortTime(b) - completionSortTime(a)) || (Date.parse(b.startedAt) - Date.parse(a.startedAt))
+}
 
 export class WorkoutRepository {
   private readonly databaseName?: string
@@ -97,8 +133,7 @@ export class WorkoutRepository {
     }
 
     await preferencesStore.put({
-      id: 'app',
-      loadUnit: preferences?.loadUnit ?? 'kg',
+      ...(preferences ?? { id: 'app', loadUnit: 'kg' }),
       starterExerciseIds: [...seededIds],
     })
     await tx.done
@@ -123,6 +158,153 @@ export class WorkoutRepository {
 
   async listWorkouts(): Promise<Workout[]> {
     return (await this.database()).getAll('workouts').then((items) => items.sort((a, b) => b.startedAt.localeCompare(a.startedAt)))
+  }
+
+  async listCompletedWorkoutSummaries(): Promise<WorkoutSummary[]> {
+    const tx = (await this.database()).transaction(historyStores)
+    const [workouts, entries, sets] = await Promise.all([
+      tx.objectStore('workouts').getAll(),
+      tx.objectStore('workoutExercises').getAll(),
+      tx.objectStore('sets').getAll(),
+      tx.done,
+    ])
+    const entriesByWorkout = new Map<string, WorkoutExercise[]>()
+    for (const entry of entries) {
+      const existing = entriesByWorkout.get(entry.workoutId)
+      if (existing) existing.push(entry)
+      else entriesByWorkout.set(entry.workoutId, [entry])
+    }
+    const setCounts = new Map<string, number>()
+    for (const { workoutExerciseId } of sets) {
+      setCounts.set(workoutExerciseId, (setCounts.get(workoutExerciseId) ?? 0) + 1)
+    }
+    return workouts.filter((workout) => workout.completedAt !== undefined).sort(newestCompletionFirst).map((workout) => {
+      const orderedEntries = (entriesByWorkout.get(workout.id) ?? []).sort(compareOrder)
+      const elapsed = Date.parse(workout.completedAt!) - Date.parse(workout.startedAt)
+      return {
+        workout,
+        exerciseNames: orderedEntries.map((entry) => entry.exerciseNameSnapshot),
+        exerciseCount: orderedEntries.length,
+        setCount: orderedEntries.reduce((count, entry) => count + (setCounts.get(entry.id) ?? 0), 0),
+        durationSeconds: Number.isFinite(elapsed) && elapsed >= 0 ? Math.floor(elapsed / 1000) : undefined,
+      }
+    })
+  }
+
+  async getWorkoutDetail(id: string): Promise<WorkoutDetail | undefined> {
+    const tx = (await this.database()).transaction(historyStores)
+    const workout = await tx.objectStore('workouts').get(id)
+    if (!workout) {
+      await tx.done
+      return undefined
+    }
+    const entries = await tx.objectStore('workoutExercises').index('by-workout').getAll(id)
+    const setsIndex = tx.objectStore('sets').index('by-workout-exercise')
+    const [exercises] = await Promise.all([
+      Promise.all(entries.sort(compareOrder).map(async (entry) => ({
+        entry, sets: (await setsIndex.getAll(entry.id)).sort(compareOrder),
+      }))),
+      tx.done,
+    ])
+    return { workout, exercises }
+  }
+
+  async getExerciseHistory(exerciseId: string): Promise<ExerciseHistorySession[]> {
+    const tx = (await this.database()).transaction(historyStores)
+    const entries = await tx.objectStore('workoutExercises').index('by-exercise').getAll(exerciseId)
+    const workouts = tx.objectStore('workouts')
+    const setsIndex = tx.objectStore('sets').index('by-workout-exercise')
+    const [sessions] = await Promise.all([
+      Promise.all(entries.map(async (entry): Promise<ExerciseHistorySession | undefined> => {
+        const workout = await workouts.get(entry.workoutId)
+        if (workout?.completedAt === undefined) return undefined
+        return { workout, entry, sets: (await setsIndex.getAll(entry.id)).sort(compareOrder) }
+      })),
+      tx.done,
+    ])
+    return sessions.filter((session) => session !== undefined).sort((a, b) =>
+      newestCompletionFirst(a.workout, b.workout) || compareOrder(a.entry, b.entry))
+  }
+
+  async getHomeStats(now = new Date()): Promise<HomeStats> {
+    return calculateHomeStats(await (await this.database()).getAll('workouts'), now)
+  }
+
+  async exportBackup(): Promise<BackupFile> {
+    const tx = (await this.database()).transaction(backupStores)
+    const [exercises, workouts, workoutExercises, sets, templates, preferences] = await Promise.all([
+      tx.objectStore('exercises').getAll(),
+      tx.objectStore('workouts').getAll(),
+      tx.objectStore('workoutExercises').getAll(),
+      tx.objectStore('sets').getAll(),
+      tx.objectStore('templates').getAll(),
+      tx.objectStore('preferences').get('app'),
+      tx.done,
+    ])
+    return {
+      app: 'strong-at-home', formatVersion: 1, exportedAt: nowIso(),
+      data: { exercises, workouts, workoutExercises, sets, templates, ...(preferences && { preferences }) },
+    }
+  }
+
+  async importBackup(backup: BackupFile, mode: ImportMode): Promise<void> {
+    if (mode !== 'merge' && mode !== 'replace') throw new Error('Choose merge or replace to import a backup.')
+    assertValidBackup(backup)
+    const { data } = backup
+    const tx = (await this.database()).transaction(backupStores, 'readwrite')
+    const done = tx.done
+    // Observe transaction rejection even if an individual request fails first.
+    void done.catch(() => {})
+    try {
+      const [existingWorkouts, existingEntries, existingSets, existingPreferences] = mode === 'merge'
+        ? await Promise.all([
+          tx.objectStore('workouts').getAll(),
+          tx.objectStore('workoutExercises').getAll(),
+          tx.objectStore('sets').getAll(),
+          tx.objectStore('preferences').get('app'),
+        ])
+        : [[], [], [], undefined] as const
+      const workouts = recordsById(existingWorkouts, data.workouts)
+      const entries = recordsById(existingEntries, data.workoutExercises)
+      const sets = recordsById(existingSets, data.sets)
+      const preferences = mode === 'merge' ? mergePreferences(existingPreferences, data.preferences) : data.preferences
+
+      let activeCount = 0
+      for (const workout of workouts.values()) {
+        if (workout.completedAt === undefined && ++activeCount > 1) {
+          throw new Error('Cannot import: only one in-progress workout is allowed.')
+        }
+      }
+      for (const entry of entries.values()) {
+        if (!workouts.has(entry.workoutId)) throw new Error(`Workout "${entry.workoutId}" not found for entry "${entry.id}".`)
+      }
+      for (const set of sets.values()) {
+        const entry = entries.get(set.workoutExerciseId)
+        if (!entry) throw new Error(`Workout exercise "${set.workoutExerciseId}" not found for set "${set.id}".`)
+        assertValid(set, (record) => validateSetEntry(record, entry.measurementModeSnapshot))
+      }
+
+      if (mode === 'replace') {
+        await Promise.all(backupStores.map(async (name) => tx.objectStore(name).clear()))
+      }
+      await Promise.all(backupStores.map(async (name) => {
+        const store = tx.objectStore(name)
+        if (name === 'preferences') {
+          if (preferences) await store.put(preferences)
+        } else {
+          await Promise.all(data[name].map(async (record) => store.put(record)))
+        }
+      }))
+      await done
+    } catch (error) {
+      try {
+        tx.abort()
+      } catch {
+        // IndexedDB may already have aborted on a failed request.
+      }
+      await done.catch(() => {})
+      throw error
+    }
   }
 
   async getActiveWorkout(): Promise<Workout | undefined> {

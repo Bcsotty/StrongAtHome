@@ -17,10 +17,6 @@ import {
 } from './uatHelpers'
 
 test.describe('UAT-1 create templates without a workout', () => {
-  // KNOWN APP BUG (expected failure): committed App.tsx (9fc722d) never mounts HomeDashboard or TemplateEditor,
-  // so Home has no "+ Template" or template library. Remove this hook once the dashboard is wired into App.tsx.
-  test.beforeEach(() => { test.fail() })
-
   test('creates a template from the picker with a signed load, a time-based set, and a reorder, and starts no workout', async ({ page }) => {
     await openHome(page)
     await page.getByRole('button', { name: '+ Template', exact: true }).click()

@@ -14,10 +14,6 @@ import {
 } from './uatHelpers'
 
 test.describe('UAT-2 dashboard', () => {
-  // KNOWN APP BUG (expected failure): committed App.tsx (9fc722d) never mounts HomeDashboard, so Home has no
-  // Templates section. Remove this hook once the dashboard is wired into App.tsx.
-  test.beforeEach(() => { test.fail() })
-
   test('shows the quick start, the Templates heading and its actions', async ({ page }) => {
     await openHome(page)
 
@@ -103,9 +99,6 @@ test.describe('UAT-2 dashboard', () => {
 
   test('on the iPhone project, cards sit two to a row', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'iphone', 'The two-column grid is checked on the iPhone project only.')
-    // KNOWN APP BUG (expected failure): TemplateFolderSection renders <ul class="template-grid">, but no CSS rule
-    // defines .template-grid or .template-card, so cards stack in one column (measured: same-row y offset 145px).
-    test.fail()
     await openHome(page)
     await createTemplate(page, { name: 'Push day', exercises: [{ name: plank, sets: [{ seconds: '45' }] }] })
     await createTemplate(page, { name: 'Core', exercises: [{ name: plank, sets: [{ seconds: '45' }] }] })
@@ -114,9 +107,11 @@ test.describe('UAT-2 dashboard', () => {
     const second = await templateListItem(page, 'Core').boundingBox()
     expect(first).not.toBeNull()
     expect(second).not.toBeNull()
-    // Two columns: the cards share a row (same top edge) and sit side by side.
+    // Two columns: the cards share a row (same top edge) and sit side by side without overlapping.
+    // Order is not asserted: the library sorts templates by name, so "Core" is left of "Push day".
     expect(Math.abs(first!.y - second!.y)).toBeLessThan(2)
-    expect(first!.x).toBeLessThan(second!.x)
+    const [left, right] = first!.x < second!.x ? [first!, second!] : [second!, first!]
+    expect(left.x + left.width).toBeLessThanOrEqual(right.x)
   })
 
   test('the dashboard has no horizontal overflow', async ({ page }) => {

@@ -16,10 +16,6 @@ import {
 const pushDay = { name: 'Push day', exercises: [{ name: benchPress, sets: [{ reps: '8', load: '20' }] }] }
 
 test.describe('UAT-4 template preview and last performed', () => {
-  // KNOWN APP BUG (expected failure): committed App.tsx (9fc722d) never mounts HomeDashboard, so no template
-  // cards or previews exist on Home. Remove this hook once the dashboard is wired into App.tsx.
-  test.beforeEach(() => { test.fail() })
-
   test('opens a named dialog with Close, Edit, Last performed Never, and one row per exercise with its body part', async ({ page }) => {
     await openHome(page)
     await createTemplate(page, {

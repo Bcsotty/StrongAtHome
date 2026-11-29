@@ -1,37 +1,10 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { createId, nowIso } from './domain/ids'
-import { bodyPartCategories, equipmentOptions } from './domain/starterExercises'
-import type { Equipment, Exercise, LoadUnit, MeasurementMode } from './domain/types'
+import { useEffect, useMemo, useState } from 'react'
+import { nowIso } from './domain/ids'
+import { bodyPartCategories } from './domain/starterExercises'
+import type { Exercise, LoadUnit } from './domain/types'
 import { formatLoad, toKilograms } from './domain/units'
-import { validateExercise } from './domain/validation'
+import { ExerciseForm, getModeLabel } from './ExerciseForm'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
-
-const measurementOptions: { value: MeasurementMode; label: string; detail: string }[] = [
-  { value: 'reps', label: 'Reps', detail: 'Count repetitions' },
-  { value: 'time', label: 'Time', detail: 'Record seconds' },
-  { value: 'reps-load', label: 'Reps + load', detail: 'Repetitions with optional weight or assistance' },
-  { value: 'time-load', label: 'Time + load', detail: 'Duration with optional weight or assistance' },
-]
-
-type ExerciseFormValues = {
-  name: string
-  notes: string
-  category: string
-  equipment: Equipment | ''
-  measurementMode: MeasurementMode
-}
-
-const emptyForm: ExerciseFormValues = {
-  name: '',
-  notes: '',
-  category: '',
-  equipment: '',
-  measurementMode: 'reps',
-}
-
-function getModeLabel(mode: MeasurementMode): string {
-  return measurementOptions.find((option) => option.value === mode)?.label ?? 'Reps'
-}
 
 export function ExerciseCatalog({ repository = workoutRepository }: { repository?: WorkoutRepository }) {
   const [exercises, setExercises] = useState<Exercise[]>([])
@@ -41,8 +14,6 @@ export function ExerciseCatalog({ repository = workoutRepository }: { repository
   const [showArchived, setShowArchived] = useState(false)
   const [editing, setEditing] = useState<Exercise | null>(null)
   const [formOpen, setFormOpen] = useState(false)
-  const [form, setForm] = useState<ExerciseFormValues>(emptyForm)
-  const [errors, setErrors] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
@@ -80,56 +51,17 @@ export function ExerciseCatalog({ repository = workoutRepository }: { repository
 
   function openCreateForm() {
     setEditing(null)
-    setForm(emptyForm)
-    setErrors([])
     setFormOpen(true)
   }
 
   function openEditForm(exercise: Exercise) {
     setEditing(exercise)
-    setForm({
-      name: exercise.name,
-      notes: exercise.notes ?? '',
-      category: exercise.category ?? '',
-      equipment: exercise.equipment ?? '',
-      measurementMode: exercise.measurementMode,
-    })
-    setErrors([])
     setFormOpen(true)
   }
 
   function closeForm() {
     setFormOpen(false)
     setEditing(null)
-    setErrors([])
-  }
-
-  async function saveExercise(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const timestamp = nowIso()
-    const exercise: Exercise = {
-      id: editing?.id ?? createId(),
-      name: form.name.trim(),
-      notes: form.notes.trim() || undefined,
-      category: form.category.trim() || undefined,
-      equipment: form.equipment || undefined,
-      measurementMode: form.measurementMode,
-      archived: editing?.archived ?? false,
-      createdAt: editing?.createdAt ?? timestamp,
-      updatedAt: timestamp,
-    }
-    const validationErrors = validateExercise(exercise)
-    if (validationErrors.length) {
-      setErrors(validationErrors)
-      return
-    }
-    try {
-      await repository.saveExercise(exercise)
-      closeForm()
-      await refresh()
-    } catch {
-      setErrors(['Could not save this exercise. Your existing records have not been changed.'])
-    }
   }
 
   async function toggleArchived(exercise: Exercise) {
@@ -241,49 +173,14 @@ export function ExerciseCatalog({ repository = workoutRepository }: { repository
               </div>
               <button type="button" className="modal-close" aria-label="Close exercise form" onClick={closeForm}>×</button>
             </div>
-            <form onSubmit={(event) => void saveExercise(event)} noValidate>
-              <label className="form-label">Exercise name <span aria-hidden="true">*</span>
-                <input autoFocus required maxLength={80} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Goblet squat" aria-invalid={errors.length > 0 && !form.name.trim()} />
-              </label>
-              <fieldset className="mode-fieldset">
-                <legend>How do you measure it?</legend>
-                <div className="mode-options">
-                  {measurementOptions.map((option) => (
-                    <label className={`mode-option${form.measurementMode === option.value ? ' selected' : ''}`} key={option.value}>
-                      <input type="radio" name="measurementMode" value={option.value} checked={form.measurementMode === option.value} onChange={() => setForm({ ...form, measurementMode: option.value })} />
-                      <strong>{option.label}</strong><span>{option.detail}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <p className="form-hint">For load options, positive is extra weight and negative is assistance. You can leave load blank when none is recorded.</p>
-              <div className="form-row">
-                <label className="form-label">Body part <span className="optional-label">Optional</span>
-                  <select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} aria-label="Body part">
-                    <option value="">Not specified</option>
-                    {form.category && !bodyPartCategories.includes(form.category as typeof bodyPartCategories[number]) && (
-                      <option value={form.category}>Existing category: {form.category}</option>
-                    )}
-                    {bodyPartCategories.map((category) => <option value={category} key={category}>{category}</option>)}
-                  </select>
-                </label>
-                <label className="form-label">Equipment <span className="optional-label">Optional</span>
-                  <select value={form.equipment} onChange={(event) => setForm({ ...form, equipment: event.target.value as Equipment | '' })} aria-label="Equipment">
-                    <option value="">Not specified</option>
-                    {equipmentOptions.map((option) => <option value={option} key={option}>{option}</option>)}
-                  </select>
-                </label>
-              </div>
-              <label className="form-label">Notes <span className="optional-label">Optional</span>
-                <textarea rows={3} maxLength={500} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Anything useful to remember" />
-              </label>
-              {errors.length > 0 && <div className="form-errors" role="alert"><strong>Check this before saving</strong><ul>{errors.map((error) => <li key={error}>{error}</li>)}</ul></div>}
-              <div className="modal-actions">
-                {editing && <button type="button" className="archive-modal-button" onClick={() => { void toggleArchived(editing); closeForm() }}>{editing.archived ? 'Restore exercise' : 'Archive exercise'}</button>}
-                <button type="button" className="cancel-button" onClick={closeForm}>Cancel</button>
-                <button type="submit" className="save-button">Save exercise</button>
-              </div>
-            </form>
+            <ExerciseForm
+              key={editing?.id ?? 'new'}
+              repository={repository}
+              exercise={editing}
+              onSaved={async () => { closeForm(); await refresh() }}
+              onCancel={closeForm}
+              onToggleArchived={(exercise) => { void toggleArchived(exercise); closeForm() }}
+            />
           </section>
         </div>
       )}

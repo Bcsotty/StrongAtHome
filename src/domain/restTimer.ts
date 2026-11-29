@@ -1,0 +1,53 @@
+import type { SetEntry, WorkoutExercise } from './types'
+
+export interface ActiveRest {
+  setId: string
+  workoutExerciseId: string
+  label: string
+  /** Epoch ms at which the countdown reaches 0. */
+  endsAt: number
+  /** Rest length in seconds measured from the set's completion (includes any +15s extensions). */
+  totalSeconds: number
+}
+
+export interface ComputeActiveRestInput {
+  entries: WorkoutExercise[]
+  sets: SetEntry[]
+  now: number
+  /** Adjusted deadline (epoch ms) saved by Skip / +15s for a set, if any. */
+  storedDeadline: (setId: string) => number | undefined
+}
+
+/**
+ * The rest in progress, or undefined. The rest belongs to the most recently completed set
+ * (planned rows with no `completedAt` never start a rest; the database migration and backup import
+ * already stamp legacy sets with `completedAt = createdAt`). `restSecondsAfter` is honoured exactly:
+ * 0 means no rest and undefined falls back to the exercise default.
+ */
+export function computeActiveRest({ entries, sets, now, storedDeadline }: ComputeActiveRestInput): ActiveRest | undefined {
+  let latest: { set: SetEntry; entry: WorkoutExercise; completedAt: number } | undefined
+  for (const set of sets) {
+    if (set.completedAt === undefined) continue
+    const completedAt = Date.parse(set.completedAt)
+    if (!Number.isFinite(completedAt)) continue
+    const entry = entries.find((candidate) => candidate.id === set.workoutExerciseId)
+    if (!entry) continue
+    if (!latest || completedAt > latest.completedAt) latest = { set, entry, completedAt }
+  }
+  if (!latest) return undefined
+
+  const { set, entry, completedAt } = latest
+  const restSeconds = set.restSecondsAfter ?? entry.defaultRestSeconds
+  if (restSeconds === undefined || !(restSeconds > 0)) return undefined
+
+  const stored = storedDeadline(set.id)
+  const endsAt = stored !== undefined && Number.isFinite(stored) && stored > 0 ? stored : completedAt + restSeconds * 1000
+  if (endsAt <= now) return undefined
+  return {
+    setId: set.id,
+    workoutExerciseId: entry.id,
+    label: entry.exerciseNameSnapshot,
+    endsAt,
+    totalSeconds: Math.round((endsAt - completedAt) / 1000),
+  }
+}

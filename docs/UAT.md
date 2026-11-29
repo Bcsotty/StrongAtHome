@@ -84,7 +84,7 @@ After testing the live GitHub Pages deployment on an iPhone, the user reported f
   - `e2e/uat-2-dashboard.e2e.ts`: two-column template card grid test (`1`)
   - `e2e/uat-5-exercise-picker.e2e.ts`: no-horizontal-overflow and ≥ 44px controls test (`1`)
   - `e2e/uat-visual.e2e.ts`: 5 UAT screens plus 2 negative controls in both light and dark themes (`14`)
-- **Supporting Vitest unit & component specs (`npm test`, 418 passed across 29 files):**
+- **Supporting Vitest unit & component specs (`npm test`, 420 passed across 29 files):**
   - `src/domain/workoutNames.test.ts` — local time-of-day workout auto-naming and display fallback for legacy unnamed workouts (`UAT-3`)
   - `src/ExercisePicker.test.tsx` — searchable modal picker, body-part/equipment filters, sort toggle, A–Z jump index, multi-select, disabled `"Added"` rows, and inline creation (`UAT-5`)
   - `src/HomeDashboard.test.tsx` — quick start/resume, folder CRUD & collapse, template cards, `…` action menus, move sheet, preview dialog, and per-template last-performed dates (`UAT-1`, `UAT-2`, `UAT-4`)
@@ -116,11 +116,11 @@ Run this checklist on a physical iPhone (375–390px portrait width) in both **i
 - [ ] **VoiceOver:** Verify folder toggle buttons announce name, count, and expanded/collapsed state (`aria-expanded`); verify card **…** menus and folder **…** menus have distinct accessible names (for example, including the template or folder name), trap or manage focus cleanly, and restore focus on dismissal.
 
 ### UAT-3 — Auto-naming
-- [ ] Tap **Start an empty workout** and verify the active workout opens immediately with no name prompt and displays the time-of-day title matching the iPhone's local clock (`Late night`, `Early morning`, `Morning`, `Afternoon`, `Evening`, or `Night workout`).
-- [ ] Start a workout from a template and verify the workout uses the template's name.
-- [ ] Edit the workout name inside workout details, save, complete the workout, and confirm the edited name persists in **History** and **Home**.
+- [ ] Tap **Start an empty workout** and verify the active workout opens immediately with no name prompt, pre-populating the **Workout name** field in workout details with the time-of-day name matching the iPhone's local clock (`Late night`, `Early morning`, `Morning`, `Afternoon`, `Evening`, or `Night workout`), and that finishing the workout makes that auto name the completed screen heading and displays it in **History** and **Home**.
+- [ ] Start a workout from a template and verify the **Workout name** field uses the template's name during the session and becomes the heading after finishing and in **History**.
+- [ ] Edit the workout name inside workout details, save, complete the workout, and confirm the edited name becomes the completed heading and persists in **History** and **Home**.
 - [ ] Import or inspect an older completed workout with an empty `name` and confirm **History** displays the local start-time auto-name instead of `"Workout"`.
-- [ ] **VoiceOver:** Verify the active workout screen announces the auto-generated workout title on entry and that the editable **Workout name** field in workout details announces its current auto-named value.
+- [ ] **VoiceOver:** Verify that during an active workout the editable **Workout name** field in workout details announces its pre-populated auto-named value, and that after finishing the workout its completed heading (as well as its **History** and **Home** entries) announces the workout name.
 
 ### UAT-4 — Template preview
 - [ ] Tap a template card on Home (outside its **…** button) and verify the preview dialog opens with **Close**, the template name, **Edit**, and `"Last performed: Never"` (or the relative completion date of the most recent workout started from that specific template—confirming in-progress sessions, duplicated templates, and other templates sharing the same exercises do not affect it).

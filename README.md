@@ -66,7 +66,7 @@ The app's records will be stored per-site in that iPhone browser profile. They w
 - iOS may evict storage for sites not added to the Home Screen. Install the app and use **Keep data on this device** in Settings (shown when the browser supports it and persistence isn't already granted).
 - The theme-color follows the in-app theme.
 - Verified in headless Edge at 390×844 (light and dark), including dialog, timer, and automated UAT + visual-audit checks ([docs/UAT.md](docs/UAT.md)); the manual iPhone re-test of `UAT-1`…`UAT-5` and full real-device sign-off (Home Screen install, offline/airplane mode, share-sheet export, safe areas, and VoiceOver) remain open.
-- Automated tests run with Vitest (`npm test`, `418` passed across `29` unit/component test files) and Playwright (`npm run test:e2e`, `105` passed / `17` iPhone-only desktop-skipped runs across `11` specs in `e2e/*.e2e.ts` + shared helpers in `e2e/helpers.ts` and `e2e/uatHelpers.ts`, run on `iphone` and `desktop` projects against `vite preview` on port `4175` using Edge locally and Chromium in `.github/workflows/ci.yml`).
+- Automated tests run with Vitest (`npm test`, `420` passed across `29` unit/component test files) and Playwright (`npm run test:e2e`, `105` passed / `17` iPhone-only desktop-skipped runs across `11` specs in `e2e/*.e2e.ts` + shared helpers in `e2e/helpers.ts` and `e2e/uatHelpers.ts`, run on `iphone` and `desktop` projects against `vite preview` on port `4175` using Edge locally and Chromium in `.github/workflows/ci.yml`).
 
 ### Security
 

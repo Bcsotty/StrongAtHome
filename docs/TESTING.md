@@ -34,7 +34,7 @@ npm run build
 - Runs `e2e/**/*.e2e.ts` with `fullyParallel: true` across two projects: `iphone` (`devices['iPhone 13']` on Chromium) and `desktop` (`devices['Desktop Chrome']`).
 - Locally (`process.env.CI` unset), `channel` is `'msedge'`, so Playwright uses the system Microsoft Edge without a separate browser download. In CI (`.github/workflows/ci.yml:24-25`), `channel` is `undefined` (`retries: 1`, `github` + `html` reporters) and the workflow runs `npx playwright install --with-deps chromium` before `npm run test:e2e`, uploading `playwright-report/` as an artifact.
 
-Verified output (`d0e4df0`):
+Verified output (`d249a8b`):
 
 ```text
 > strongathome@0.0.0 test
@@ -42,7 +42,7 @@ Verified output (`d0e4df0`):
 
  RUN  v5.0.5
  Test Files  29 passed (29)
-      Tests  418 passed (418)
+      Tests  420 passed (420)
 
 > strongathome@0.0.0 test:e2e
 > playwright test
@@ -220,17 +220,16 @@ Stateful feature views and modals accept an optional `repository?: WorkoutReposi
   ```
   Visible input labels inside the new-set group: `Reps`, `Duration (sec)`, `Load (kg)` / `Load (lb)`, `Rest after (sec)`, `Notes`.
 - **Edit-set fieldset (`WorkoutExerciseCard.tsx:64-73`):** `<fieldset>` with `<legend>` `"Edit set N of <Exercise>"` (opened via row button `aria-label="Edit set N"`, alongside `aria-label="Delete set N"` at `line 80`). Inside the edit fieldset, timed duration is labeled `Seconds` (not `Duration (sec)`), alongside `Reps`, `Load (kg)` / `Load (lb)`, `Rest after (sec)`, and buttons `"Save"` / `"Cancel"`.
-- **Active session & exercise controls (`WorkoutLogger.tsx:451-524`, `WorkoutExerciseCard.tsx:52-94`):**
-  - `"← Home"`, `"Workout name"` (pre-populated with the time-of-day auto-name or template name), `"Workout notes"`, `"Default rest seconds"`, `"Save details"`, `"Save workout as template"` (shown once ≥ 1 exercise is added), `"Add exercises"` (opens the `"Add exercises"` modal picker dialog), `"Add set N"`, `"Start stopwatch"` / `"Stop & use time"`, `"Use last set values"`, and `"Finish workout"`.
+- **Active session & exercise controls (`WorkoutLogger.tsx:461-536`, `WorkoutExerciseCard.tsx:52-94`):**
+  - `"← Home"`, `"Workout name"` (pre-populated with the time-of-day auto-name or template name), `"Workout notes"`, `"Default rest seconds"`, `"Save details"`, `"Save workout as template"` (shown once ≥ 1 exercise is added), `"Add exercises"` (opens the `"Add exercises"` modal picker dialog; stays enabled while exercise additions are saving, and exercises still saving appear disabled as `"Added"` if the picker is reopened), `"Add set N"`, `"Start stopwatch"` / `"Stop & use time"`, `"Use last set values"`, and `"Finish workout"`.
   - Reorder group (`WorkoutExerciseCard.tsx:52-56`): `role="group"` named `"Reorder <Exercise>"` with `"Move <Exercise> up"`, `"Move <Exercise> down"`, and `"Remove <Exercise>"`. Logged sets sit in `<ol aria-label="Sets for <Exercise>">` (`line 60`).
-- **Unit-test helper pattern for adding exercises (`src/WorkoutLogger.test.tsx:58-69`):** After selecting an exercise and clicking `"Add (1)"` in the picker, wait for the dialog to close and then wait for `"Add exercises"` to be enabled before continuing:
+- **Unit-test helper pattern for adding exercises (`src/WorkoutLogger.test.tsx:60-67`):** Select the exercise checkbox, click `"Add (1)"`, and wait for the dialog to close (`"Add exercises"` remains enabled while repository writes finish, and pending exercises are passed via `addingExerciseIds` so reopening the picker lists them as disabled `"Added"`):
   ```ts
   fireEvent.click(screen.getByRole('button', { name: 'Add exercises' }))
   const picker = await screen.findByRole('dialog', { name: 'Add exercises' })
   fireEvent.click(await within(picker).findByRole('checkbox', { name }))
   fireEvent.click(within(picker).getByRole('button', { name: /^Add \(1\)$/ }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add exercises' })).toBeNull())
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Add exercises' })).toBeEnabled())
   ```
 
 ### Navigation (`src/App.tsx:21-26, 98-105, 166-174`)
@@ -253,7 +252,7 @@ Stateful feature views and modals accept an optional `repository?: WorkoutReposi
 - **CSV (`buildWorkoutCsv` in `src/storage/backup.ts:358-380`):** Numeric load cells use standard JS number formatting with ASCII `-` (e.g. `-10`). Formula-injection quoting (`'` prefix) applies only to string cells, not numeric load values.
 
 ### Status vs Alert Roles
-- **`WorkoutLogger`** (`lines 444, 522`): Renders active-session feedback—confirmations (`"Set saved."`, `"Exercise added."`, `"2 exercises added."`), partial-add messages, and validation/repository errors—in `<p className="workout-message" role="status">` (`line 522`), and uses `role="alert"` only if initial load fails with no active workout (`line 444`).
+- **`WorkoutLogger`** (`lines 454, 532`): Renders active-session feedback—confirmations (`"Set saved."`, `"Exercise added."`, `"2 exercises added."`), partial-add messages, and validation/repository errors—in `<p className="workout-message" role="status">` (`line 532`), and uses `role="alert"` only if initial load fails with no active workout (`line 454`).
 - **`HomeDashboard`**, **`TemplateEditor`**, and **`ExercisePicker`**: Use `role="status"` for loading/result-count states and `role="alert"` for load, target-set truncation, and validation errors.
 - **`SettingsPanel`** (`lines 269, 295, 297, 325-326, 340-341, 385-386`): Uses `role="alert"` for errors and `role="status"` for save/export/import/persistence confirmations.
 - **`WorkoutHistory`** (`lines 152-153, 236, 287, 293, 346, 358, 439-440`): Uses `role="status"` for `"Loading…"` states and `role="alert"` for load, action, and form errors.
@@ -266,7 +265,7 @@ Stateful feature views and modals accept an optional `repository?: WorkoutReposi
 
 - Renders `<div role="dialog" aria-modal="true" aria-labelledby={titleId}>` where `<h2>` provides the dialog's accessible name.
 - Initial focus lands on `"Cancel"` (confirm) or the `<input type="text">` (prompt). `Escape` or backdrop `mouseDown` cancels; closing restores focus to the trigger.
-- Helper pattern used in `src/WorkoutLogger.test.tsx:666-667` (see also `WorkoutHistory.test.tsx:220-253`, `SettingsPanel.test.tsx:309`):
+- Helper pattern used in `src/WorkoutLogger.test.tsx:722-723` (see also `WorkoutHistory.test.tsx:220-253`, `SettingsPanel.test.tsx:309`):
   ```ts
   const confirmDialog = async (name: RegExp, button: string) =>
     fireEvent.click(within(await screen.findByRole('dialog', { name })).getByRole('button', { name: button }))
@@ -275,7 +274,7 @@ Stateful feature views and modals accept an optional `repository?: WorkoutReposi
   await confirmDialog(/remove this set/i, 'Remove set')
   await confirmDialog(/finish this workout/i, 'Cancel')
   ```
-- For prompt dialogs (e.g. `"Save as template"` in `WorkoutLogger.tsx:328` or `"New folder"` in `HomeDashboard.tsx:45`), query `await screen.findByRole('dialog', { name: /save as template/i })`, change `getByLabelText('Template name')`, and click `"Save template"`.
+- For prompt dialogs (e.g. `"Save as template"` in `WorkoutLogger.tsx:338` or `"New folder"` in `HomeDashboard.tsx:45`), query `await screen.findByRole('dialog', { name: /save as template/i })`, change `getByLabelText('Template name')`, and click `"Save template"`.
 
 ## 7. Timers
 
@@ -320,10 +319,10 @@ Test boundary conditions against exported constants rather than hardcoded magic 
 
 ## 9. Pitfalls
 
-- **Waiting after closing `ExercisePicker` in unit tests (`src/WorkoutLogger.test.tsx:58-69`):** After clicking `"Add (n)"` and waiting for the `"Add exercises"` dialog to unmount, wait for `expect(screen.getByRole('button', { name: 'Add exercises' })).toBeEnabled()` before opening the picker again or asserting on subsequent exercise additions.
-- **Async history enrichment after adding exercises (`src/WorkoutLogger.tsx:165-184`):** `loadExerciseHistory(entry)` runs in the background after an exercise section is added to populate `"Use last set values"` and `"Logged bests:"`. Await `findByRole('button', { name: /use last set values/i })` before clicking prefill, and note that sets saved before enrichment resolves merge via `Math.max` (`WorkoutLogger.test.tsx:155-185`).
+- **In-flight exercise additions (`src/WorkoutLogger.tsx:39-40, 127-136, 535`):** `"Add exercises"` and existing `"Add set N"` buttons remain enabled while repository writes from `ExercisePicker` are still saving. Pending exercise IDs are tracked in `addingExerciseIds` and passed into `disabledExerciseIds`, so reopening the picker before the save resolves already shows those exercises disabled as `"Added"` (`WorkoutLogger.test.tsx:571-607`); wait on `findByRole('group', { name: /<Exercise> — new set/i })` before interacting with the newly added section's inputs.
+- **Async history enrichment after adding exercises (`src/WorkoutLogger.tsx:175-194`):** `loadExerciseHistory(entry)` runs in the background after an exercise section is added to populate `"Use last set values"` and `"Logged bests:"`. Await `findByRole('button', { name: /use last set values/i })` before clicking prefill, and note that sets saved before enrichment resolves merge via `Math.max` (`WorkoutLogger.test.tsx:155-185`).
 - **Initial load & set-save disabled states:** On Home, `"Start an empty workout"` is `disabled` until `HomeDashboard` finishes loading (`HomeDashboard.tsx:100`). In `WorkoutLogger`, `"Add set N"` disables while a set write is in flight—wait for `"Add set N+1"` before logging the next set. In `SettingsPanel`, preference controls stay `disabled={!loaded}` until `getPreferences()` resolves (`SettingsPanel.test.tsx:51`).
-- **`lb` rounding & lossless edits (`src/domain/loadInput.ts:7-19`):** Loads are stored in `kg`. `formatLoadInput` rounds `lb` inputs to 2 decimal places, while `parseLoadInput(raw, initialRaw, originalKg, unit)` keeps `originalKg` untouched when `raw.trim() === initialRaw` so editing only reps or notes never causes kg/lb drift (`WorkoutLogger.test.tsx:600-630`).
-- **`deleteSetAndRenumber` (`src/storage/repository.ts:689-713`):** Both `WorkoutLogger` and `WorkoutHistory` call `repository.deleteSetAndRenumber(id)` (not `deleteSet`), which deletes the set and renumbers sibling `order` values to `0..n-1` in one readwrite transaction. Spy on `deleteSetAndRenumber` when testing set-deletion failures (`WorkoutLogger.test.tsx:687`, `WorkoutHistory.test.tsx:233`).
+- **`lb` rounding & lossless edits (`src/domain/loadInput.ts:7-19`):** Loads are stored in `kg`. `formatLoadInput` rounds `lb` inputs to 2 decimal places, while `parseLoadInput(raw, initialRaw, originalKg, unit)` keeps `originalKg` untouched when `raw.trim() === initialRaw` so editing only reps or notes never causes kg/lb drift (`WorkoutLogger.test.tsx:656-686`).
+- **`deleteSetAndRenumber` (`src/storage/repository.ts:689-713`):** Both `WorkoutLogger` and `WorkoutHistory` call `repository.deleteSetAndRenumber(id)` (not `deleteSet`), which deletes the set and renumbers sibling `order` values to `0..n-1` in one readwrite transaction. Spy on `deleteSetAndRenumber` when testing set-deletion failures (`WorkoutLogger.test.tsx:743`, `WorkoutHistory.test.tsx:233`).
 - **CRLF line endings:** Repository files use Windows CRLF (`\r\n`, `core.autocrlf=true`), and `buildWorkoutCsv` joins rows with `\r\n` (`src/storage/backup.ts:379`). Split CSV output on `\r\n` (or `/\r?\n/`) in assertions.
 - **Large files:** `src/storage/repository.test.ts` (~39 KB), `src/WorkoutLogger.test.tsx` (~37 KB), `src/style.css` (~34 KB), `src/storage/repository.ts` (~32 KB), `src/WorkoutLogger.tsx` (~27 KB), and `src/WorkoutHistory.tsx` (~25 KB) exceed 20 KB. Always `grep` with line numbers first and read narrow line ranges.

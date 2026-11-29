@@ -213,17 +213,6 @@ h1 span { color: var(--green); }
 .rest-timer-card .eyebrow { margin-bottom: 4px; font-size: 8px; }
 .rest-timer-card strong { font-family: Manrope, sans-serif; font-size: 26px; font-variant-numeric: tabular-nums; }
 .rest-timer-card button { min-width: 44px; min-height: 44px; padding: 0 9px; border: 1px solid #d8e1cf; border-radius: 8px; color: #4b6145; background: #fffefa; font-size: 9px; font-weight: 700; white-space: nowrap; }
-.global-active-timers { position: fixed; z-index: 4; right: 0; bottom: calc(78px + env(safe-area-inset-bottom)); left: 0; display: flex; width: min(calc(100% - 20px), 540px); align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; margin: auto; border: 1px solid #d7e3ce; border-radius: 14px; color: #314a32; background: #f0f6e9f5; box-shadow: 0 7px 22px #1927182b; backdrop-filter: blur(12px); }
-.global-timer-items { display: flex; min-width: 0; flex: 1; align-items: center; justify-content: space-around; gap: 12px; }
-.global-timer-item { display: grid; min-width: 0; gap: 2px; }
-.global-timer-item.rest-item { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
-.rest-item .global-timer-label, .rest-item strong { grid-column: 1; }
-.rest-item .global-rest-actions { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
-.global-timer-label { overflow: hidden; max-width: 190px; color: #65735d; font-size: 8px; font-weight: 800; letter-spacing: .7px; text-overflow: ellipsis; white-space: nowrap; }
-.global-timer-item strong { font-family: Manrope, sans-serif; font-size: 19px; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.global-rest-actions { display: flex; gap: 5px; }
-.global-rest-actions button { min-width: 44px; min-height: 44px; padding: 0 7px; border: 1px solid #d8e1cf; border-radius: 7px; color: #4b6145; background: #fffefa; font-size: 8px; font-weight: 800; }
-.global-timer-open { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 11px; border: 0; border-radius: 9px; color: var(--on-green); background: var(--green); font-size: 10px; font-weight: 800; }
 .theme-toggle:focus-visible, .back-link:focus-visible, .reorder-actions button:focus-visible, .set-entry-form button:focus-visible, .finish-workout-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
 html[data-theme="dark"] { color-scheme: dark; background: #111712; }
@@ -260,14 +249,10 @@ html[data-theme="dark"] body { color: #e7ebe3; background: #111712; }
 .app-shell[data-theme="dark"] .new-best-badge { color: #d8edc8; background: #34452e; }
 .app-shell[data-theme="dark"] .rest-timer-card { border-color: #435342; color: #d7e8ce; background: #243326; }
 .app-shell[data-theme="dark"] .rest-timer-card button { border-color: #435342; color: #d0e1c7; background: #18221a; }
-.app-shell[data-theme="dark"] .global-active-timers { border-color: #465744; color: #e0ecd9; background: #253428f5; }
-.app-shell[data-theme="dark"] .global-timer-label { color: #b7c8aa; }
-.app-shell[data-theme="dark"] .global-rest-actions button { border-color: #435342; color: #d0e1c7; background: #18221a; }
 .app-shell[data-theme="dark"] .reorder-actions button, .app-shell[data-theme="dark"] .set-actions button { border-color: #39463a; color: #c8d8c0; background: #202a21; }
 .app-shell[data-theme="dark"] .recent-prefill-button { border-color: #435343; color: #cee0c4; background: #243326; }
 .app-shell[data-theme="dark"] .catalog-error, .app-shell[data-theme="dark"] .form-errors { color: #ffb9ad; background: #442b28; }
-@media (min-width: 600px) { .app-shell[data-theme="dark"] { box-shadow: 0 20px 70px #0008; } .global-active-timers { bottom: 88px; } }
-@media (max-width: 370px) { .global-active-timers { width: calc(100% - 12px); gap: 5px; padding: 8px; } .global-timer-items { gap: 6px; } .global-timer-label { max-width: 105px; font-size: 7px; } .global-timer-item strong { font-size: 17px; } .global-timer-open { padding: 0 8px; font-size: 9px; } .global-rest-actions { gap: 3px; } .global-rest-actions button { padding: 0 5px; } }
+@media (min-width: 600px) { .app-shell[data-theme="dark"] { box-shadow: 0 20px 70px #0008; } }
 @media (max-width: 370px) { .add-workout-exercise { align-items: stretch; flex-direction: column; } .add-workout-exercise .secondary-action { margin: 0; } .rest-default-control { grid-template-columns: 1fr; gap: 0; } .rest-timer-card { gap: 5px; padding: 10px; } .rest-timer-card button { padding: 0 6px; font-size: 8px; } }
 
 /* Accessibility: dark-theme fixes for components that kept light-only colours. */

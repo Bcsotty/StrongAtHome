@@ -1,0 +1,50 @@
+/* Minimized-workout bar: fixed above the bottom navigation on every page except the workout itself. */
+.timer-bar {
+  position: fixed; z-index: 4; right: 0; bottom: calc(78px + env(safe-area-inset-bottom)); left: 0;
+  box-sizing: border-box; width: min(calc(100% - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)), 540px); min-height: 56px; margin: auto;
+  border: 1px solid #c9dbbd; border-radius: 16px; color: #243a27; background: #eef5e6f7;
+  box-shadow: 0 8px 24px #1927182e; backdrop-filter: blur(12px);
+}
+/* The whole bar is one real button. Everything visible sits above it and lets taps fall through, except Skip / +15s. */
+.timer-bar-open {
+  position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: inherit; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.timer-bar-open:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.timer-bar-open:active { background: #355b4214; }
+.timer-bar-body { position: relative; z-index: 1; display: grid; gap: 4px; min-width: 0; padding: 6px 12px; pointer-events: none; }
+
+.timer-bar-head { display: flex; min-width: 0; min-height: 44px; align-items: center; gap: 10px; }
+.timer-bar-name { overflow: hidden; min-width: 0; flex: 1; font-family: Manrope, sans-serif; font-size: 15px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.timer-bar-elapsed { flex: 0 0 auto; font-family: Manrope, sans-serif; font-size: 17px; font-variant-numeric: tabular-nums; }
+.timer-bar-chevron { flex: 0 0 auto; color: #5d6f56; font-size: 22px; line-height: 1; }
+
+.timer-bar-item { display: grid; min-width: 0; min-height: 36px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding-top: 4px; border-top: 1px solid #c9dbbd80; }
+.timer-bar-item.timer-bar-rest { min-height: 52px; }
+.timer-bar-label { overflow: hidden; grid-column: 1; color: #4f6048; font-size: 11px; font-weight: 800; letter-spacing: .5px; text-overflow: ellipsis; white-space: nowrap; }
+.timer-bar-item > strong { grid-column: 1; font-family: Manrope, sans-serif; font-size: 20px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.timer-bar-actions { display: flex; grid-column: 2; grid-row: 1 / span 2; gap: 6px; pointer-events: auto; }
+.timer-bar-actions button {
+  min-width: 52px; min-height: 44px; padding: 0 10px; border: 1px solid #b8cdaa; border-radius: 10px;
+  color: #2f4a2c; background: #fffefa; font-size: 13px; font-weight: 800; cursor: pointer;
+}
+.timer-bar-actions button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* Keep the end of every page reachable above the bar (its height is measured by the component). */
+.has-timer-bar .app-shell { padding-bottom: calc(125px + var(--timer-bar-height, 110px) + 16px + env(safe-area-inset-bottom)); }
+
+.app-shell[data-theme="dark"] .timer-bar { border-color: #465744; color: #e3eedd; background: #243327f7; box-shadow: 0 8px 24px #0009; }
+.app-shell[data-theme="dark"] .timer-bar-open:active { background: #9dc39d1f; }
+.app-shell[data-theme="dark"] .timer-bar-chevron { color: #aebfa3; }
+.app-shell[data-theme="dark"] .timer-bar-item { border-top-color: #465744; }
+.app-shell[data-theme="dark"] .timer-bar-label { color: #b7c8aa; }
+.app-shell[data-theme="dark"] .timer-bar-actions button { border-color: #4f6150; color: #d6e6cd; background: #18221a; }
+
+@media (min-width: 600px) { .timer-bar { bottom: 88px; } }
+@media (max-width: 370px) {
+  .timer-bar { width: calc(100% - 12px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+  .timer-bar-body { padding: 6px 8px; }
+  .timer-bar-actions { gap: 4px; }
+  .timer-bar-actions button { min-width: 46px; padding: 0 6px; }
+}
+@media (prefers-reduced-motion: no-preference) { .timer-bar-open { transition: background-color .12s; } }

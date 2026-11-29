@@ -3,6 +3,9 @@ import { ExerciseCatalog } from './ExerciseCatalog'
 import { WorkoutHistory, formatHistoryDate, formatWorkoutDuration } from './WorkoutHistory'
 import { WorkoutLogger } from './WorkoutLogger'
 import { SettingsPanel } from './SettingsPanel'
+import { HomeDashboard } from './HomeDashboard'
+import { TemplateEditor } from './TemplateEditor'
+import { displayWorkoutName } from './domain/workoutNames'
 import { ActiveTimerBanner } from './ActiveTimerBanner'
 import { workoutRepository } from './storage/repository'
 import type { HomeStats, ThemePreference, WorkoutSummary } from './domain/types'
@@ -27,6 +30,7 @@ export function App() {
   const [activePage, setActivePage] = useState('Home')
   const [historyWorkoutId, setHistoryWorkoutId] = useState<string>()
   const [historyVisit, setHistoryVisit] = useState(0)
+  const [editingTemplateId, setEditingTemplateId] = useState<string>()
   const [homeData, setHomeData] = useState<HomeData>()
   const [theme, setTheme] = useState<ThemePreference>(() => localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light')
 
@@ -59,6 +63,11 @@ export function App() {
       setHistoryVisit((visit) => visit + 1)
     }
     setActivePage(page)
+  }
+
+  function openTemplateEditor(templateId?: string) {
+    setEditingTemplateId(templateId)
+    setActivePage('Template')
   }
 
   function openHistoryWorkout(workoutId: string) {
@@ -102,18 +111,14 @@ export function App() {
         </button>
       </header>
 
-      {activePage === 'Exercises' ? <ExerciseCatalog /> : activePage === 'Settings' ? <SettingsPanel theme={theme} onThemeChange={changeTheme} onDataChanged={() => void handleDataChanged()} /> : activePage === 'History' ? <WorkoutHistory key={historyVisit} initialWorkoutId={historyWorkoutId} onStartWorkout={() => setActivePage('Workout')} /> : activePage === 'Workout' ? <WorkoutLogger onExit={() => setActivePage('Home')} /> : <>
+      {activePage === 'Exercises' ? <ExerciseCatalog /> : activePage === 'Settings' ? <SettingsPanel theme={theme} onThemeChange={changeTheme} onDataChanged={() => void handleDataChanged()} /> : activePage === 'History' ? <WorkoutHistory key={historyVisit} initialWorkoutId={historyWorkoutId} onStartWorkout={() => setActivePage('Home')} /> : activePage === 'Workout' ? <WorkoutLogger onExit={() => setActivePage('Home')} /> : activePage === 'Template' ? <TemplateEditor templateId={editingTemplateId} onSaved={() => setActivePage('Home')} onCancel={() => setActivePage('Home')} /> : <>
       <section className="welcome" id="home" aria-labelledby="welcome-title">
         <p className="eyebrow"><span className="status-dot" /> YOUR TRAINING, YOUR PACE</p>
         <h1 id="welcome-title" aria-label="A little stronger, every day.">A little stronger,<br /><span>every day.</span></h1>
         <p className="welcome-copy">Your personal space to show up, put in the work, and keep track of it all.</p>
-        <button className="start-button" type="button" onClick={() => setActivePage('Workout')}>
-          <span className="play-icon" aria-hidden="true">▶</span>
-          Start or resume workout
-          <span className="button-arrow" aria-hidden="true">↗</span>
-        </button>
-        <p className="coming-soon">Your session saves on this device as you go.</p>
       </section>
+
+      <HomeDashboard onOpenWorkout={() => setActivePage('Workout')} onCreateTemplate={() => openTemplateEditor()} onEditTemplate={openTemplateEditor} />
 
       <section className="summary-card" aria-label="Workout summary">
         <div className="summary-heading">
@@ -144,7 +149,7 @@ export function App() {
               <li key={workout.id}>
                 <button className="recent-session" type="button" onClick={() => openHistoryWorkout(workout.id)}>
                   <span>
-                    <span className="recent-session-title">{workout.name || 'Workout'}</span>
+                    <span className="recent-session-title">{displayWorkoutName(workout)}</span>
                     <span className="recent-session-meta">{[formatHistoryDate(workout.completedAt), formatWorkoutDuration(durationSeconds), `${exerciseCount} ${exerciseCount === 1 ? 'exercise' : 'exercises'}`].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span aria-hidden="true">›</span>

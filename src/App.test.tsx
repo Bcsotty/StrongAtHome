@@ -30,12 +30,13 @@ async function seedCompletedWorkout(name: string) {
 }
 
 describe('app shell', () => {
-  it('shows the home screen and local data notice', () => {
+  it('shows the home screen, the workout dashboard and the local data notice', () => {
     render(<App />)
 
     expect(screen.getByRole('heading', { name: /a little stronger, every day/i })).toBeTruthy()
     expect(screen.getByText(/your workout data will stay on this device/i)).toBeTruthy()
-    expect(screen.getByRole('button', { name: /start or resume workout/i })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Quick start' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Templates' })).toBeTruthy()
   })
 
   it('switches to dark theme and stores the preference', async () => {
@@ -56,10 +57,10 @@ describe('app shell', () => {
     expect(screen.getByRole('button', { name: /switch to light theme/i }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('keeps the active workout action and theme control reachable from Home', () => {
+  it('keeps the quick start action and theme control reachable from Home', async () => {
     render(<App />)
 
-    expect(screen.getByRole('button', { name: /start or resume workout/i })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start an empty workout' })).toBeEnabled())
     expect(screen.getByRole('button', { name: /switch to dark theme/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Exercises' })).toBeEnabled()
   })

@@ -87,10 +87,8 @@ export function templateDraftReducer(draft: TemplateDraft, action: TemplateDraft
       return action.draft
     case 'name':
       return { ...draft, name: action.value }
-    case 'folder': {
-      const { folderId: _previous, ...rest } = draft
-      return action.value ? { ...rest, folderId: action.value } : rest
-    }
+    case 'folder':
+      return { name: draft.name, exercises: draft.exercises, ...(action.value && { folderId: action.value }) }
     case 'addExercises': {
       const present = new Set(draft.exercises.map((exercise) => exercise.exerciseId))
       const added = action.exercises

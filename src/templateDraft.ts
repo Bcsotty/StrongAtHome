@@ -138,14 +138,15 @@ function parseWhole(text: string, min: number, max: number): number | undefined 
   return Number.isInteger(value) && value >= min && value <= max ? value : undefined
 }
 
+/** Targets are optional: a blank field is left out of the target, and only entered values are validated. */
 function buildTarget(set: SetDraft, mode: MeasurementMode, unit: LoadUnit, label: string, errors: string[]): TemplateSetTarget {
   const target: TemplateSetTarget = {}
-  if (usesReps(mode)) {
+  if (usesReps(mode) && set.reps.trim() !== '') {
     const reps = parseWhole(set.reps, 1, MAX_REPS)
     if (reps === undefined) errors.push(`${label}: enter reps from 1 to ${MAX_REPS}.`)
     else target.reps = reps
   }
-  if (usesTime(mode)) {
+  if (usesTime(mode) && set.durationSeconds.trim() !== '') {
     const seconds = parseWhole(set.durationSeconds, 1, MAX_DURATION_SECONDS)
     if (seconds === undefined) errors.push(`${label}: enter whole seconds from 1 to ${MAX_DURATION_SECONDS}.`)
     else target.durationSeconds = seconds

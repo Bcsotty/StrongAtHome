@@ -126,6 +126,40 @@ describe('buildTemplateInput', () => {
     ])
   })
 
+  it('saves a set with every field blank as an empty target that still counts as a planned set', () => {
+    let draft = withExercises(bench, plank)
+    draft = templateDraftReducer(draft, { type: 'name', value: 'Blank' })
+    draft = templateDraftReducer(draft, { type: 'addSet', key: 'bench' })
+
+    expect(buildTemplateInput(draft, 'kg')).toEqual({
+      ok: true,
+      input: { name: 'Blank', exercises: [{ exerciseId: 'bench', targetSets: [{}, {}] }, { exerciseId: 'plank', targetSets: [{}] }] },
+    })
+  })
+
+  it('treats whitespace-only fields as blank and keeps the entered ones', () => {
+    let draft = withExercises(bench)
+    draft = templateDraftReducer(draft, { type: 'name', value: 'Partial' })
+    draft = templateDraftReducer(draft, { type: 'updateSet', key: 'bench', index: 0, field: 'reps', value: '  ' })
+    draft = templateDraftReducer(draft, { type: 'updateSet', key: 'bench', index: 0, field: 'load', value: '15' })
+
+    const result = buildTemplateInput(draft, 'kg')
+    expect(result.ok && result.input.exercises[0].targetSets).toEqual([{ loadAdjustmentKg: 15 }])
+  })
+
+  it('still validates entered reps and duration when other fields are blank', () => {
+    let draft = withExercises(bench, plank)
+    draft = templateDraftReducer(draft, { type: 'name', value: 'Bad' })
+    draft = templateDraftReducer(draft, { type: 'updateSet', key: 'bench', index: 0, field: 'reps', value: '10001' })
+    draft = templateDraftReducer(draft, { type: 'updateSet', key: 'plank', index: 0, field: 'durationSeconds', value: '-3' })
+
+    const result = buildTemplateInput(draft, 'kg')
+    expect(!result.ok && result.errors).toEqual([
+      'Bench press, set 1: enter reps from 1 to 10000.',
+      'Plank, set 1: enter whole seconds from 1 to 86400.',
+    ])
+  })
+
   it('rejects a load beyond the supported range', () => {
     const draft = templateDraftReducer(valid(), { type: 'updateSet', key: 'bench', index: 0, field: 'load', value: '2001' })
     const result = buildTemplateInput(draft, 'kg')

@@ -156,10 +156,24 @@ describe('TemplateEditor — creating', () => {
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: template.id }))
   })
 
+  it('saves blank targets as empty planned sets', async () => {
+    const { onSaved } = await setup()
+    fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Open' } })
+    await pickExercises('Barbell bench press')
+    fireEvent.click(within(exerciseCard('Barbell bench press')).getByRole('button', { name: 'Add set to Barbell bench press' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    const [template] = await savedTemplates()
+    expect(template.exercises[0].targetSets).toEqual([{}, {}])
+  })
+
   it('names the exercise and set in an inline alert for an invalid target', async () => {
     await setup()
     fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Bad' } })
     await pickExercises('Barbell bench press')
+    fireEvent.change(within(setGroup('Barbell bench press', 1)).getByLabelText('Reps'), { target: { value: '0' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
 

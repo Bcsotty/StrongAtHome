@@ -41,8 +41,8 @@ function ExerciseEditor({ exercise, index, count, unit, dispatch }: {
         <fieldset className="editor-set" key={setIndex}>
           <legend className="sr-only">{`${name} — set ${setIndex + 1}`}</legend>
           <span className="editor-set-number" aria-hidden="true">{setIndex + 1}</span>
-          {usesReps(mode) && <label>Reps<input inputMode="numeric" type="number" min="1" step="1" value={set.reps} onChange={(event) => dispatch({ type: 'updateSet', key, index: setIndex, field: 'reps', value: event.target.value })} /></label>}
-          {usesTime(mode) && <label>Duration (sec)<input inputMode="numeric" type="number" min="1" step="1" value={set.durationSeconds} onChange={(event) => dispatch({ type: 'updateSet', key, index: setIndex, field: 'durationSeconds', value: event.target.value })} /></label>}
+          {usesReps(mode) && <label>Reps<input inputMode="numeric" type="number" min="1" step="1" placeholder="Optional" value={set.reps} onChange={(event) => dispatch({ type: 'updateSet', key, index: setIndex, field: 'reps', value: event.target.value })} /></label>}
+          {usesTime(mode) && <label>Duration (sec)<input inputMode="numeric" type="number" min="1" step="1" placeholder="Optional" value={set.durationSeconds} onChange={(event) => dispatch({ type: 'updateSet', key, index: setIndex, field: 'durationSeconds', value: event.target.value })} /></label>}
           {usesLoad(mode) && <label>Load ({unit})<input inputMode="decimal" type="number" step="any" placeholder="+ / −" value={set.load} onChange={(event) => dispatch({ type: 'updateSet', key, index: setIndex, field: 'load', value: event.target.value })} /></label>}
           {sets.length > 1 && <button type="button" className="editor-set-remove" aria-label={`Remove set ${setIndex + 1} of ${name}`} onClick={() => dispatch({ type: 'removeSet', key, index: setIndex })}><span aria-hidden="true">×</span></button>}
         </fieldset>

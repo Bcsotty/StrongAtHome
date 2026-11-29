@@ -33,6 +33,28 @@ describe('set validation', () => {
     expect(validateSetEntry(draft({ restSecondsAfter: 1.5 }), 'reps')).toContain('Rest override must be a non-negative whole number of seconds.')
   })
 
+  it.each([
+    ['reps', 'reps-load', 10_000, /rep count/i],
+    ['durationSeconds', 'time-load', 86_400, /duration/i],
+    ['restSecondsAfter', 'reps-load', 86_400, /rest override/i],
+    ['order', 'reps-load', 100_000, /order/i],
+  ] as const)('bounds %s to safe integers', (field, mode, max, message) => {
+    const base = mode === 'time-load' ? { reps: undefined } : {}
+    expect(validateSetEntry(draft({ ...base, [field]: max }), mode)).toEqual([])
+    for (const value of [max + 1, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(validateSetEntry(draft({ ...base, [field]: value }), mode)).toEqual([expect.stringMatching(message)])
+    }
+  })
+
+  it('bounds signed load adjustments in either direction', () => {
+    for (const loadAdjustmentKg of [-2_000, 2_000]) {
+      expect(validateSetEntry(draft({ loadAdjustmentKg }), 'reps-load')).toEqual([])
+    }
+    for (const loadAdjustmentKg of [-2_001, 2_001, Infinity, NaN]) {
+      expect(validateSetEntry(draft({ loadAdjustmentKg }), 'reps-load')).toEqual([expect.stringMatching(/load adjustment/i)])
+    }
+  })
+
   it('rejects fields that do not match the exercise measurement mode', () => {
     expect(validateSetEntry(draft({ durationSeconds: 30 }), 'reps')).toContain('This exercise does not use duration.')
     expect(validateSetEntry(draft({ loadAdjustmentKg: 4 }), 'reps')).toContain('This exercise does not use a load adjustment.')

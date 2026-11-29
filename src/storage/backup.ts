@@ -13,9 +13,25 @@ import type {
   WorkoutTemplateExercise,
 } from '../domain/types'
 import { fromKilograms } from '../domain/units'
-import { validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
+import { MAX_REST_SECONDS, validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
 
-const maxBackupLength = 20 * 1024 * 1024
+export const MAX_BACKUP_BYTES = 20 * 1024 * 1024
+export const MAX_BACKUP_DEPTH = 8
+export const BACKUP_RECORD_LIMITS = {
+  exercises: 5_000,
+  workouts: 20_000,
+  workoutExercises: 200_000,
+  sets: 1_000_000,
+  templates: 1_000,
+  templateExercises: 1_000,
+  targetSets: 1_000,
+  starterExerciseIds: 5_000,
+} as const
+export const BACKUP_TEXT_LIMITS = { id: 100, name: 200, notes: 5_000, timestamp: 100 } as const
+
+const oversizedBackup = 'The backup is too large to import (20 MiB limit).'
+const excessiveNesting = `Backup nesting exceeds the limit of ${MAX_BACKUP_DEPTH} levels.`
+const invalidJson = 'The file is not valid JSON.'
 const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype'])
 
 type Check = (value: unknown, path: string) => void
@@ -38,23 +54,27 @@ function checkRecord<T>(value: unknown, path: string, fields: { [K in keyof T]-?
   return value as T
 }
 
-function checkKeys(value: unknown): void {
-  const pending = [value]
-  const seen = new WeakSet<object>()
-  while (pending.length) {
-    const item = pending.pop()
-    if (item === null || typeof item !== 'object' || seen.has(item)) continue
-    seen.add(item)
-    for (const key of Object.keys(item)) {
-      if (forbiddenKeys.has(key)) throw new Error(`Backup contains the forbidden key "${key}".`)
-      pending.push((item as Record<string, unknown>)[key])
-    }
+function checkStructure(value: unknown, depth = 1, seen = new WeakMap<object, number>()): void {
+  if (typeof value === 'string' && value.length > BACKUP_TEXT_LIMITS.notes) {
+    throw new Error(`Backup text must have at most ${BACKUP_TEXT_LIMITS.notes} characters.`)
+  }
+  if (value === null || typeof value !== 'object') return
+  if (depth > MAX_BACKUP_DEPTH) throw new Error(excessiveNesting)
+  if ((seen.get(value) ?? 0) >= depth) return
+  seen.set(value, depth)
+  if (Array.isArray(value) && value.length > BACKUP_RECORD_LIMITS.sets) {
+    throw new Error(`Backup arrays must have at most ${BACKUP_RECORD_LIMITS.sets} records.`)
+  }
+  for (const key of Object.keys(value)) {
+    if (forbiddenKeys.has(key)) throw new Error(`Backup contains the forbidden key "${key}".`)
+    checkStructure((value as Record<string, unknown>)[key], depth + 1, seen)
   }
 }
 
-function arrayOf(check: Check): Check {
+function arrayOf(max: number, check: Check): Check {
   return (value, path) => {
     if (!Array.isArray(value)) fail(path, 'Expected an array.')
+    if (value.length > max) fail(path, `Expected at most ${max} records.`)
     for (let index = 0; index < value.length; index++) check(value[index], `${path}[${index + 1}]`)
   }
 }
@@ -63,21 +83,36 @@ function optional(check: Check): Check {
   return (value, path) => { if (value !== undefined) check(value, path) }
 }
 
-const text: Check = (value, path) => { if (typeof value !== 'string') fail(path, 'Expected text.') }
-const nonEmpty: Check = (value, path) => {
-  if (typeof value !== 'string' || !value.trim()) fail(path, 'Expected non-empty text.')
+function boundedText(value: unknown, path: string, max: number): asserts value is string {
+  if (typeof value !== 'string') fail(path, 'Expected text.')
+  if (value.length > max) fail(path, `Expected at most ${max} characters.`)
 }
+
+function nonEmptyText(value: unknown, path: string, max: number): asserts value is string {
+  boundedText(value, path, max)
+  if (!value.trim()) fail(path, 'Expected non-empty text.')
+}
+
+const id: Check = (value, path) => {
+  nonEmptyText(value, path, BACKUP_TEXT_LIMITS.id)
+  if (forbiddenKeys.has(value) || Object.hasOwn(Object.prototype, value)) {
+    fail(path, `The ID "${value}" is reserved. Choose a different ID.`)
+  }
+}
+const name: Check = (value, path) => nonEmptyText(value, path, BACKUP_TEXT_LIMITS.name)
+const optionalName = optional((value, path) => boundedText(value, path, BACKUP_TEXT_LIMITS.name))
+const notes = optional((value, path) => boundedText(value, path, BACKUP_TEXT_LIMITS.notes))
 const timestamp: Check = (value, path) => {
-  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) fail(path, 'Expected a valid date.')
+  boundedText(value, path, BACKUP_TEXT_LIMITS.timestamp)
+  if (!Number.isFinite(Date.parse(value))) fail(path, 'Expected a valid date.')
 }
-const wholeNumber: Check = (value, path) => {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) fail(path, 'Expected a non-negative whole number.')
+const number: Check = (value, path) => {
+  if (typeof value !== 'number') fail(path, 'Expected a number.')
 }
-const targetAmount: Check = (value, path) => {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) fail(path, 'Expected a positive whole number.')
-}
-const finite: Check = (value, path) => {
-  if (typeof value !== 'number' || !Number.isFinite(value)) fail(path, 'Expected a finite number.')
+const preferenceRest: Check = (value, path) => {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > MAX_REST_SECONDS) {
+    fail(path, `Enter a whole number of seconds from 0 to ${MAX_REST_SECONDS}.`)
+  }
 }
 const boolean: Check = (value, path) => { if (typeof value !== 'boolean') fail(path, 'Expected true or false.') }
 
@@ -93,41 +128,41 @@ function validateIssues(path: string, issues: string[]): void {
 
 const timestamps = { createdAt: timestamp, updatedAt: timestamp }
 const exerciseSnapshot = {
-  id: nonEmpty,
-  exerciseId: nonEmpty,
-  order: wholeNumber,
-  exerciseNameSnapshot: nonEmpty,
+  id,
+  exerciseId: id,
+  order: number,
+  exerciseNameSnapshot: name,
   measurementModeSnapshot: oneOf('reps', 'time', 'reps-load', 'time-load'),
-  defaultRestSeconds: optional(wholeNumber),
+  defaultRestSeconds: optional(number),
 }
-const setTargets = arrayOf((value, path) => {
+const setTargets = arrayOf(BACKUP_RECORD_LIMITS.targetSets, (value, path) => {
   checkRecord<TemplateSetTarget>(value, path, {
-    reps: optional(targetAmount), durationSeconds: optional(targetAmount),
-    loadAdjustmentKg: optional(finite), restSecondsAfter: optional(wholeNumber),
+    reps: optional(number), durationSeconds: optional(number),
+    loadAdjustmentKg: optional(number), restSecondsAfter: optional(number),
   })
 })
 
-const checkExercises = arrayOf((value, path) => {
+const checkExercises = arrayOf(BACKUP_RECORD_LIMITS.exercises, (value, path) => {
   const record = checkRecord<Exercise>(value, path, {
-    ...timestamps, id: nonEmpty, name: nonEmpty, archived: boolean,
-    notes: optional(text), category: optional(text), equipment: optional(oneOf('Dumbell', 'Barbell', 'Bodyweight')),
+    ...timestamps, id, name, archived: boolean,
+    notes, category: optionalName, equipment: optional(oneOf('Dumbell', 'Barbell', 'Bodyweight')),
     measurementMode: exerciseSnapshot.measurementModeSnapshot,
   })
   validateIssues(path, validateExercise(record))
 })
 
-const checkWorkouts = arrayOf((value, path) => {
+const checkWorkouts = arrayOf(BACKUP_RECORD_LIMITS.workouts, (value, path) => {
   const record = checkRecord<Workout>(value, path, {
-    ...timestamps, id: nonEmpty, startedAt: timestamp, completedAt: optional(timestamp),
-    name: optional(text), notes: optional(text),
+    ...timestamps, id, startedAt: timestamp, completedAt: optional(timestamp),
+    name: optionalName, notes,
   })
   validateIssues(path, validateWorkout(record))
 })
 
-const checkTemplates = arrayOf((value, path) => {
+const checkTemplates = arrayOf(BACKUP_RECORD_LIMITS.templates, (value, path) => {
   const record = checkRecord<WorkoutTemplate>(value, path, {
-    ...timestamps, id: nonEmpty, name: nonEmpty,
-    exercises: arrayOf((entry, entryPath) => {
+    ...timestamps, id, name,
+    exercises: arrayOf(BACKUP_RECORD_LIMITS.templateExercises, (entry, entryPath) => {
       checkRecord<WorkoutTemplateExercise>(entry, entryPath, { ...exerciseSnapshot, targetSets: setTargets })
     }),
   })
@@ -137,7 +172,7 @@ const checkTemplates = arrayOf((value, path) => {
 const checkPreferences = optional((value, path) => {
   checkRecord<AppPreferences>(value, path, {
     id: oneOf('app'), loadUnit: oneOf('kg', 'lb'), theme: optional(oneOf('light', 'dark')),
-    defaultRestSeconds: optional(wholeNumber), starterExerciseIds: optional(arrayOf(nonEmpty)),
+    defaultRestSeconds: optional(preferenceRest), starterExerciseIds: optional(arrayOf(BACKUP_RECORD_LIMITS.starterExerciseIds, id)),
   })
 })
 
@@ -145,7 +180,6 @@ const recordStores = ['exercises', 'workouts', 'workoutExercises', 'sets', 'temp
 
 /** Validates backup records. The repository checks links against the final, possibly merged dataset. */
 export function assertValidBackup(value: unknown): asserts value is BackupFile {
-  checkKeys(value)
   checkObject(value, 'Backup')
   if (value.app !== 'strong-at-home') fail('Backup', 'This is not a strong-at-home backup.')
   if (value.formatVersion !== 1) fail('Backup', 'Unsupported format version. Expected version 1.')
@@ -154,18 +188,18 @@ export function assertValidBackup(value: unknown): asserts value is BackupFile {
   const data = checkRecord<BackupData>(value.data, 'data', {
     exercises: checkExercises,
     workouts: checkWorkouts,
-    workoutExercises: arrayOf((entry, path) => {
+    workoutExercises: arrayOf(BACKUP_RECORD_LIMITS.workoutExercises, (entry, path) => {
       const record = checkRecord<WorkoutExercise>(entry, path, {
-        ...exerciseSnapshot, workoutId: nonEmpty, notes: optional(text), targetSets: optional(setTargets),
+        ...exerciseSnapshot, workoutId: id, notes, targetSets: optional(setTargets),
       })
       validateIssues(path, validateWorkoutExercise(record))
       entries.set(record.id, record)
     }),
-    sets: arrayOf((set, path) => {
+    sets: arrayOf(BACKUP_RECORD_LIMITS.sets, (set, path) => {
       const record = checkRecord<SetEntry>(set, path, {
-        ...timestamps, id: nonEmpty, workoutExerciseId: nonEmpty, order: wholeNumber,
-        reps: optional(finite), durationSeconds: optional(finite), loadAdjustmentKg: optional(finite),
-        restSecondsAfter: optional(wholeNumber), notes: optional(text),
+        ...timestamps, id, workoutExerciseId: id, order: number,
+        reps: optional(number), durationSeconds: optional(number), loadAdjustmentKg: optional(number),
+        restSecondsAfter: optional(number), notes,
       })
       // A partial merge backup may refer to a snapshot that only exists in the destination.
       const mode = entries.get(record.workoutExerciseId)?.measurementModeSnapshot
@@ -177,6 +211,8 @@ export function assertValidBackup(value: unknown): asserts value is BackupFile {
     templates: checkTemplates,
     preferences: checkPreferences,
   })
+  // Known arrays are size-checked before walking unrecognized fields.
+  checkStructure(value)
   for (const store of recordStores) {
     const ids = new Set<string>()
     for (const { id } of data[store]) {
@@ -190,13 +226,47 @@ export function serializeBackup(backup: BackupFile): string {
   return JSON.stringify(backup, null, 2)
 }
 
+// Count UTF-8 bytes and container depth before JSON.parse allocates the object graph.
+// Leave full syntax validation to JSON.parse.
+function checkJsonLimits(text: string): string | undefined {
+  if (text.length > MAX_BACKUP_BYTES) return oversizedBackup
+  let bytes = text.length
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code >= 0x80) {
+      bytes += code < 0x800 ? 1 : 2
+      // A paired low surrogate completes a four-byte code point, not two three-byte ones.
+      if (code >= 0xdc00 && code <= 0xdfff) {
+        const previous = text.charCodeAt(i - 1)
+        if (previous >= 0xd800 && previous <= 0xdbff) bytes -= 2
+      }
+    }
+    if (inString) {
+      if (escaped) escaped = false
+      else if (text[i] === '\\') escaped = true
+      else if (text[i] === '"') inString = false
+    } else if (text[i] === '"') {
+      inString = true
+    } else if (text[i] === '[' || text[i] === '{') {
+      if (++depth > MAX_BACKUP_DEPTH) return excessiveNesting
+    } else if (text[i] === ']' || text[i] === '}') {
+      if (--depth < 0) return invalidJson
+    }
+    if (bytes > MAX_BACKUP_BYTES) return oversizedBackup
+  }
+}
+
 export function parseBackup(text: string): { ok: true; backup: BackupFile } | { ok: false; error: string } {
-  if (text.length > maxBackupLength) return { ok: false, error: 'The backup is too large to import (20 MB limit).' }
+  const limitError = checkJsonLimits(text)
+  if (limitError) return { ok: false, error: limitError }
   let value: unknown
   try {
     value = JSON.parse(text)
   } catch {
-    return { ok: false, error: 'The file is not valid JSON.' }
+    return { ok: false, error: invalidJson }
   }
   try {
     assertValidBackup(value)
@@ -237,7 +307,8 @@ function localDateLabel(date: Date): string {
 function csvCell(value: string | number | undefined): string {
   if (typeof value === 'number') return String(value)
   if (value === undefined) return ''
-  const safe = ['=', '+', '-', '@', '\t', '\r'].includes(value[0]) ? `'${value}` : value
+  const dangerous = /^[\t\r]|^[\s\p{White_Space}\p{Cc}\p{Cf}]*[=+@-]/u.test(value)
+  const safe = dangerous ? `'${value}` : value
   return /[,"\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
 

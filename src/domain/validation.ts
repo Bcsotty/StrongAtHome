@@ -2,6 +2,7 @@ import type {
   Exercise,
   MeasurementMode,
   SetEntryDraft,
+  TemplateSetTarget,
   Workout,
   WorkoutExercise,
   WorkoutTemplate,
@@ -17,11 +18,49 @@ export class DomainValidationError extends Error {
   }
 }
 
+export const MAX_REPS = 10_000
+export const MAX_DURATION_SECONDS = 86_400
+export const MAX_REST_SECONDS = 86_400
+export const MAX_ORDER = 100_000
+export const MAX_LOAD_ADJUSTMENT_KG = 2_000
+
 const isNonEmpty = (value: string | undefined): boolean => Boolean(value?.trim())
 const isTimestamp = (value: string | undefined): boolean =>
   value !== undefined && Number.isFinite(Date.parse(value))
-const isNonNegativeInteger = (value: number): boolean => Number.isInteger(value) && value >= 0
+const isWholeNumberInRange = (value: number | undefined, min: number, max: number): boolean =>
+  value !== undefined && Number.isSafeInteger(value) && value >= min && value <= max
 const isOptionalText = (value: string | undefined): boolean => value === undefined || typeof value === 'string'
+
+function checkWholeNumber(issues: string[], value: number | undefined, min: number, max: number, invalid: string, tooLarge: string): void {
+  if (!isWholeNumberInRange(value, min, max)) {
+    issues.push(value !== undefined && Number.isInteger(value) && value > max ? tooLarge : invalid)
+  }
+}
+
+function checkDefaultRest(issues: string[], value?: number): void {
+  if (value !== undefined) checkWholeNumber(issues, value, 0, MAX_REST_SECONDS,
+    'Default rest must be a non-negative whole number of seconds.', `Default rest must be at most ${MAX_REST_SECONDS} seconds.`)
+}
+
+function checkLoad(issues: string[], value: number | undefined, label: string, invalid: string): void {
+  if (value === undefined) return
+  if (!Number.isFinite(value)) issues.push(invalid)
+  else if (Math.abs(value) > MAX_LOAD_ADJUSTMENT_KG) {
+    issues.push(`${label} must be between -${MAX_LOAD_ADJUSTMENT_KG} and ${MAX_LOAD_ADJUSTMENT_KG} kg.`)
+  }
+}
+
+function checkTargets(issues: string[], targets: TemplateSetTarget[]): void {
+  for (const target of targets) {
+    if (target.reps !== undefined) checkWholeNumber(issues, target.reps, 1, MAX_REPS,
+      'Target reps must be a positive whole number.', `Target reps must be at most ${MAX_REPS}.`)
+    if (target.durationSeconds !== undefined) checkWholeNumber(issues, target.durationSeconds, 1, MAX_DURATION_SECONDS,
+      'Target duration must be positive whole seconds.', `Target duration must be at most ${MAX_DURATION_SECONDS} seconds.`)
+    checkLoad(issues, target.loadAdjustmentKg, 'Target load', 'Target load must be finite.')
+    if (target.restSecondsAfter !== undefined) checkWholeNumber(issues, target.restSecondsAfter, 0, MAX_REST_SECONDS,
+      'Per-set rest must be a non-negative whole number of seconds.', `Per-set rest must be at most ${MAX_REST_SECONDS} seconds.`)
+  }
+}
 
 export function validateExercise(exercise: Exercise): string[] {
   const issues: string[] = []
@@ -66,14 +105,14 @@ export function validateWorkoutExercise(entry: WorkoutExercise): string[] {
   if (!isNonEmpty(entry.id) || !isNonEmpty(entry.workoutId) || !isNonEmpty(entry.exerciseId)) {
     issues.push('Workout and exercise IDs are required.')
   }
-  if (!isNonNegativeInteger(entry.order)) issues.push('Exercise order must be a non-negative integer.')
+  checkWholeNumber(issues, entry.order, 0, MAX_ORDER,
+    'Exercise order must be a non-negative integer.', `Exercise order must be at most ${MAX_ORDER}.`)
   if (!isNonEmpty(entry.exerciseNameSnapshot)) issues.push('Exercise name snapshot is required.')
   if (!['reps', 'time', 'reps-load', 'time-load'].includes(entry.measurementModeSnapshot)) {
     issues.push('A valid measurement mode snapshot is required.')
   }
-  if (entry.defaultRestSeconds !== undefined && !isNonNegativeInteger(entry.defaultRestSeconds)) {
-    issues.push('Default rest must be a non-negative whole number of seconds.')
-  }
+  checkDefaultRest(issues, entry.defaultRestSeconds)
+  if (entry.targetSets !== undefined) checkTargets(issues, entry.targetSets)
   return issues
 }
 
@@ -90,18 +129,12 @@ export function validateWorkoutTemplate(template: WorkoutTemplate): string[] {
       issues.push('Template exercises must include a catalog ID and name snapshot.')
     }
     if (exercise.order !== index) issues.push('Template exercise order must be sequential.')
+    else if (index > MAX_ORDER) issues.push(`Template exercise order must be at most ${MAX_ORDER}.`)
     if (!['reps', 'time', 'reps-load', 'time-load'].includes(exercise.measurementModeSnapshot)) {
       issues.push('Template exercises must have a valid measurement mode.')
     }
-    if (exercise.defaultRestSeconds !== undefined && !isNonNegativeInteger(exercise.defaultRestSeconds)) {
-      issues.push('Default rest must be a non-negative whole number of seconds.')
-    }
-    for (const target of exercise.targetSets) {
-      if (target.reps !== undefined && (!Number.isInteger(target.reps) || target.reps <= 0)) issues.push('Target reps must be a positive whole number.')
-      if (target.durationSeconds !== undefined && (!Number.isInteger(target.durationSeconds) || target.durationSeconds <= 0)) issues.push('Target duration must be positive whole seconds.')
-      if (target.loadAdjustmentKg !== undefined && !Number.isFinite(target.loadAdjustmentKg)) issues.push('Target load must be finite.')
-      if (target.restSecondsAfter !== undefined && !isNonNegativeInteger(target.restSecondsAfter)) issues.push('Per-set rest must be a non-negative whole number of seconds.')
-    }
+    checkDefaultRest(issues, exercise.defaultRestSeconds)
+    checkTargets(issues, exercise.targetSets)
   }
   return issues
 }
@@ -113,22 +146,18 @@ export function validateSetEntry(draft: SetEntryDraft, mode: MeasurementMode): s
   const usesLoad = mode === 'reps-load' || mode === 'time-load'
 
   if (!isNonEmpty(draft.workoutExerciseId)) issues.push('Workout exercise is required.')
-  if (!isNonNegativeInteger(draft.order)) issues.push('Set order must be a non-negative integer.')
-  if (usesReps && (!Number.isInteger(draft.reps) || (draft.reps ?? 0) <= 0)) {
-    issues.push('Enter a whole-number rep count greater than zero.')
-  }
-  if (!usesReps && draft.reps !== undefined) issues.push('This exercise does not use repetitions.')
-  if (usesTime && (!Number.isInteger(draft.durationSeconds) || (draft.durationSeconds ?? 0) <= 0)) {
-    issues.push('Enter a duration in whole seconds greater than zero.')
-  }
-  if (!usesTime && draft.durationSeconds !== undefined) issues.push('This exercise does not use duration.')
+  checkWholeNumber(issues, draft.order, 0, MAX_ORDER,
+    'Set order must be a non-negative integer.', `Set order must be at most ${MAX_ORDER}.`)
+  if (usesReps) checkWholeNumber(issues, draft.reps, 1, MAX_REPS,
+    'Enter a whole-number rep count greater than zero.', `Enter a rep count of at most ${MAX_REPS}.`)
+  else if (draft.reps !== undefined) issues.push('This exercise does not use repetitions.')
+  if (usesTime) checkWholeNumber(issues, draft.durationSeconds, 1, MAX_DURATION_SECONDS,
+    'Enter a duration in whole seconds greater than zero.', `Enter a duration of at most ${MAX_DURATION_SECONDS} seconds.`)
+  else if (draft.durationSeconds !== undefined) issues.push('This exercise does not use duration.')
   if (!usesLoad && draft.loadAdjustmentKg !== undefined) issues.push('This exercise does not use a load adjustment.')
-  if (draft.loadAdjustmentKg !== undefined && !Number.isFinite(draft.loadAdjustmentKg)) {
-    issues.push('Load adjustment must be a finite number.')
-  }
-  if (draft.restSecondsAfter !== undefined && !isNonNegativeInteger(draft.restSecondsAfter)) {
-    issues.push('Rest override must be a non-negative whole number of seconds.')
-  }
+  checkLoad(issues, draft.loadAdjustmentKg, 'Load adjustment', 'Load adjustment must be a finite number.')
+  if (draft.restSecondsAfter !== undefined) checkWholeNumber(issues, draft.restSecondsAfter, 0, MAX_REST_SECONDS,
+    'Rest override must be a non-negative whole number of seconds.', `Rest override must be at most ${MAX_REST_SECONDS} seconds.`)
   if (!isOptionalText(draft.notes)) issues.push('Set notes must be text.')
   return issues
 }

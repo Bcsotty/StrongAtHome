@@ -32,8 +32,8 @@ import { normalizeBackup } from './backup'
 import { openWorkoutDatabase } from './database'
 import { SetRepository } from './setRepository'
 import { TemplateRepository } from './templateRepository'
+import { compareOrder, historyStores, newestCompletionFirst, type PreviousSetOptions } from './workoutHistory'
 
-const historyStores = ['workouts', 'workoutExercises', 'sets'] as const
 const backupStores = [...historyStores, 'exercises', 'templates', 'templateFolders', 'preferences'] as const
 
 function recordsById<T extends { id: string }>(
@@ -63,17 +63,6 @@ function mergePreferences(existing?: AppPreferences, incoming?: AppPreferences):
 function clampRestPreference(preferences?: AppPreferences): AppPreferences | undefined {
   if (preferences?.defaultRestSeconds === undefined || preferences.defaultRestSeconds <= MAX_DEFAULT_REST_SECONDS) return preferences
   return { ...preferences, defaultRestSeconds: MAX_DEFAULT_REST_SECONDS }
-}
-
-const compareOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
-
-function completionSortTime(workout: Workout): number {
-  const completed = Date.parse(workout.completedAt ?? '')
-  return Number.isFinite(completed) ? completed : Date.parse(workout.startedAt)
-}
-
-function newestCompletionFirst(a: Workout, b: Workout): number {
-  return (completionSortTime(b) - completionSortTime(a)) || (Date.parse(b.startedAt) - Date.parse(a.startedAt))
 }
 
 export class WorkoutRepository {
@@ -710,6 +699,14 @@ export class WorkoutRepository {
 
   getRecentSetForExercise(exerciseId: string): Promise<SetEntry | undefined> {
     return this.sets.getRecentSetForExercise(exerciseId)
+  }
+
+  listPreviousSets(exerciseId: string, options?: PreviousSetOptions): Promise<SetEntry[]> {
+    return this.sets.listPreviousSets(exerciseId, options)
+  }
+
+  listPreviousSetsForExercises(exerciseIds: string[], options?: PreviousSetOptions): Promise<Record<string, SetEntry[]>> {
+    return this.sets.listPreviousSetsForExercises(exerciseIds, options)
   }
 }
 

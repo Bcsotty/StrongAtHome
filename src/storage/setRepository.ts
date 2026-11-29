@@ -2,11 +2,14 @@ import { createId, nowIso } from '../domain/ids'
 import type { SetEntry, SetEntryDraft } from '../domain/types'
 import { assertValid, validateSetEntry } from '../domain/validation'
 import { openWorkoutDatabase } from './database'
-
-const compareOrder = (a: SetEntry, b: SetEntry) => a.order - b.order
+import { compareOrder, historyStores, readPreviousSets, type PreviousSetOptions } from './workoutHistory'
 
 export class SetRepository {
-  constructor(private readonly databaseName?: string) {}
+  private readonly databaseName?: string
+
+  constructor(databaseName?: string) {
+    this.databaseName = databaseName
+  }
 
   private database() {
     return openWorkoutDatabase(this.databaseName)
@@ -66,6 +69,16 @@ export class SetRepository {
       await done.catch(() => {})
       throw error
     }
+  }
+
+  async listPreviousSets(exerciseId: string, options?: PreviousSetOptions): Promise<SetEntry[]> {
+    return (await this.listPreviousSetsForExercises([exerciseId], options))[exerciseId]
+  }
+
+  async listPreviousSetsForExercises(exerciseIds: string[], options?: PreviousSetOptions): Promise<Record<string, SetEntry[]>> {
+    const tx = (await this.database()).transaction(historyStores)
+    const [sets] = await Promise.all([readPreviousSets(tx, exerciseIds, options), tx.done])
+    return sets
   }
 
   async getRecentSetForExercise(exerciseId: string): Promise<SetEntry | undefined> {

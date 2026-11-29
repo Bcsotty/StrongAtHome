@@ -14,7 +14,7 @@
 }
 
 .history-title { margin: 11px 0 0; overflow-wrap: anywhere; font-size: clamp(30px, 9vw, 42px); letter-spacing: -1.6px; }
-.history-view h1.history-title span { color: #8ca070; }
+.history-view h1.history-title span { color: var(--decor); }
 .history-view .catalog-intro { color: var(--history-muted); }
 .history-view .back-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-left: -2px; font-size: 13px; }
 .history-view .eyebrow { color: var(--history-muted); }
@@ -46,7 +46,7 @@
 .history-exercise { margin-bottom: 12px; }
 .history-exercise-title { margin: 0 0 8px; font-family: Manrope, sans-serif; font-size: 16px; }
 .history-exercise-link { min-height: 44px; padding: 0; border: 0; color: var(--green); background: transparent; font: inherit; font-weight: 800; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
-.history-view button:focus-visible { outline: 3px solid #799e52; outline-offset: 3px; }
+.history-view button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .history-sets { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
 .history-set { padding: 10px 0 0; border-top: 1px solid var(--history-line); }
 .history-set-row { display: flex; align-items: center; gap: 10px; }
@@ -60,9 +60,9 @@
 
 .history-form { display: grid; gap: 12px; }
 .history-field { display: flex; flex-direction: column; gap: 6px; color: var(--ink); font-size: 12px; font-weight: 700; }
-.history-field input, .history-field textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--history-line); border-radius: 10px; color: var(--ink); background: var(--history-input); font: inherit; font-size: 16px; font-weight: 400; }
+.history-field input, .history-field textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 10px; color: var(--ink); background: var(--history-input); font: inherit; font-size: 16px; font-weight: 400; }
 .history-field textarea { resize: vertical; }
-.history-field input:focus-visible, .history-field textarea:focus-visible { outline: 3px solid #799e52; outline-offset: 2px; }
+.history-field input:focus-visible, .history-field textarea:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .history-hint { margin: -4px 0 0; color: var(--history-muted); font-size: 12px; line-height: 1.5; }
 .history-form .form-errors { margin: 0; font-size: 12px; }
 .history-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -79,7 +79,7 @@
 .app-shell[data-theme="dark"] .recent-sessions { border-color: #303c31; }
 .app-shell[data-theme="dark"] .recent-session { border-color: #303c31; }
 .app-shell[data-theme="dark"] .recent-session-meta { color: #a9b3a5; }
-.recent-sessions button:focus-visible { outline: 3px solid #799e52; outline-offset: 2px; }
+.recent-sessions button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 @media (max-width: 370px) {
   .history-set-row { flex-wrap: wrap; }

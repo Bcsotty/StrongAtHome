@@ -1,0 +1,65 @@
+/* Home dashboard, template editor, preview sheet and "…" menus.
+   Colours come from the theme variables on :root and .app-shell[data-theme="dark"] (see style.css). */
+
+/* ---- "…" menu ---- */
+.menu-button { position: relative; flex: 0 0 auto; }
+.menu-trigger { display: grid; width: 44px; height: 44px; place-items: center; border: 0; border-radius: 12px; color: var(--ink); background: transparent; font-size: 22px; font-weight: 800; line-height: 1; cursor: pointer; }
+.menu-trigger[aria-expanded="true"] { background: color-mix(in srgb, var(--green) 14%, transparent); }
+.menu-list { position: absolute; z-index: 3; top: 100%; right: 0; display: flex; min-width: 180px; flex-direction: column; padding: 6px; border: 1px solid var(--control-border); border-radius: 12px; background: var(--paper); box-shadow: 0 12px 32px #18201940; }
+.menu-item { min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; color: var(--ink); background: transparent; text-align: left; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.menu-item:hover { background: color-mix(in srgb, var(--green) 12%, transparent); }
+.menu-item.is-destructive { color: var(--danger); }
+.menu-trigger:focus-visible, .menu-item:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* ---- Bottom sheet ---- */
+.sheet-backdrop { position: fixed; z-index: 10; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: #1c261f75; }
+.sheet { display: flex; width: min(100%, 560px); max-height: min(92dvh, 760px); flex-direction: column; overflow: hidden; border-radius: 22px 22px 0 0; color: var(--ink); background: var(--paper); box-shadow: 0 -12px 50px #18201940; padding-bottom: env(safe-area-inset-bottom); }
+.sheet-header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--control-border); }
+.sheet-title { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; font-family: Manrope, sans-serif; font-size: 20px; letter-spacing: -.4px; }
+.sheet-close { flex: 0 0 auto; width: 44px; height: 44px; border: 1px solid var(--control-border); border-radius: 50%; color: var(--ink); background: transparent; font-size: 26px; line-height: 1; cursor: pointer; }
+.sheet-action { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 14px; border: 1px solid var(--control-border); border-radius: 12px; color: var(--green); background: transparent; font-size: 16px; font-weight: 700; cursor: pointer; }
+.sheet-body { flex: 1; min-height: 0; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain; }
+.sheet-footer { padding: 12px 16px 16px; border-top: 1px solid var(--control-border); }
+.sheet-close:focus-visible, .sheet-action:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* ---- Template preview ---- */
+.preview-last { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.preview-list { margin: 0; padding: 0; list-style: none; }
+.preview-row { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--control-border) 40%, transparent); }
+.preview-row-name { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.preview-row-meta { color: var(--muted); font-size: 14px; }
+.preview-note { margin: 0 0 10px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.sheet-primary { width: 100%; min-height: 52px; padding: 0 16px; border: 0; border-radius: 14px; color: var(--on-green); background: var(--green); font-size: 16px; font-weight: 700; cursor: pointer; }
+.sheet-primary:disabled { opacity: .7; cursor: default; }
+.sheet-primary:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+/* ---- Template editor ---- */
+.editor-title { margin: 10px 0 14px; font-size: clamp(32px, 9vw, 44px); letter-spacing: -2px; }
+.editor-title span { color: var(--decor); }
+.editor-form { display: flex; flex-direction: column; }
+.editor-form .form-label { font-size: 14px; }
+.editor-form .form-label > span.optional-label { font-size: 12px; }
+.editor-section-title { margin: 8px 0 10px; font-family: Manrope, sans-serif; font-size: 18px; letter-spacing: -.4px; }
+.editor-empty { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.editor-exercise { margin: 0 0 14px; padding: 14px; border: 1px solid var(--control-border); border-radius: 16px; background: var(--paper); }
+.editor-exercise-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.editor-exercise-heading > div:first-child { min-width: 0; }
+.editor-exercise-heading h3 { margin: 0; font-family: Manrope, sans-serif; font-size: 17px; overflow-wrap: anywhere; }
+.editor-exercise-heading p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.editor-exercise-actions { display: flex; flex: 0 0 auto; gap: 4px; }
+.editor-exercise-actions button, .editor-set-remove { width: 44px; height: 44px; border: 1px solid var(--control-border); border-radius: 10px; color: var(--ink); background: transparent; font-size: 18px; cursor: pointer; }
+.editor-exercise-actions button:disabled { opacity: .45; cursor: default; }
+.editor-set { display: flex; align-items: flex-end; gap: 8px; min-width: 0; margin: 10px 0 0; padding: 0; border: 0; }
+.editor-set-number { display: grid; flex: 0 0 28px; height: 44px; place-items: center; color: var(--muted); font-size: 14px; font-weight: 800; }
+.editor-set label { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.editor-set input, .editor-rest input { width: 100%; min-width: 0; min-height: 44px; padding: 7px 10px; border: 1px solid var(--control-border); border-radius: 10px; color: var(--ink); background: var(--paper); font: inherit; font-size: 16px; font-weight: 400; }
+.editor-set input:focus, .editor-rest input:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+.editor-exercise-footer { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.editor-add-set { min-height: 44px; padding: 0 14px; border: 1px dashed var(--control-border); border-radius: 10px; color: var(--green); background: transparent; font-size: 16px; font-weight: 700; cursor: pointer; }
+.editor-rest { display: flex; flex: 1 1 160px; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.editor-add-exercises { width: 100%; min-height: 48px; margin: 0 0 14px; font-size: 16px; }
+.editor-errors { margin: 0 0 14px; font-size: 14px; }
+.editor-errors ul { margin: 0; padding-left: 18px; }
+.editor-actions { display: flex; gap: 10px; padding-bottom: 8px; }
+.editor-actions .cancel-button, .editor-actions .save-button { flex: 1; min-height: 48px; margin: 0; font-size: 16px; }
+.editor-exercise-actions button:focus-visible, .editor-set-remove:focus-visible, .editor-add-set:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

@@ -1,0 +1,57 @@
+/* Settings & Backup screen. Scoped to .settings-view; reuses theme variables from style.css. */
+.settings-view { min-width: 0; display: grid; gap: 16px; align-content: start; }
+.settings-view > h1 { margin: 0; font-size: clamp(36px, 10vw, 48px); letter-spacing: -2px; }
+.settings-view > h1 span { color: #8ca070; }
+
+.settings-card { min-width: 0; padding: 18px 16px; border: 1px solid #ecebe3; border-radius: 16px; background: var(--paper); }
+.settings-card h2 { margin: 0 0 12px; color: var(--ink); font-family: Manrope, sans-serif; font-size: 18px; letter-spacing: -.4px; }
+.settings-subheading, .settings-preview h3 { margin: 22px 0 10px; color: var(--ink); font-family: Manrope, sans-serif; font-size: 15px; }
+
+.settings-copy, .settings-help { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+@supports (color: color-mix(in srgb, red, blue)) {
+  .settings-copy, .settings-help { color: color-mix(in srgb, var(--ink) 74%, var(--paper)); }
+}
+.settings-help { margin: -4px 2px 6px; font-size: 13px; }
+.settings-view .settings-reminder { color: #8a5a1c; font-weight: 600; }
+
+/* Form controls: 16px text prevents iOS Safari zooming on focus; 46px keeps touch targets comfortable. */
+.settings-view .form-label { font-size: 13px; }
+.settings-view .form-label input, .settings-view .form-label select { min-height: 46px; font-size: 16px; }
+.settings-view .form-label input[type="file"] { padding: 8px 10px; font-size: 14px; }
+.settings-view .form-label input[type="file"]::file-selector-button { min-height: 32px; margin-right: 10px; padding: 0 12px; border: 1px solid var(--green); border-radius: 8px; color: var(--green); background: transparent; font: inherit; font-weight: 700; }
+.settings-view input:focus-visible, .settings-view select:focus-visible { outline: 3px solid #799e52; outline-offset: 2px; }
+.settings-view .catalog-error, .settings-view .workout-message { margin: 0 0 12px; font-size: 13px; }
+
+.settings-view .secondary-action, .settings-button { width: 100%; min-height: 46px; margin: 0 0 10px; padding: 0 14px; font-size: 14px; }
+.settings-button { border: 1px solid var(--green); border-radius: 10px; color: var(--paper); background: var(--green); font-weight: 700; cursor: pointer; }
+.settings-button:disabled, .settings-view .secondary-action:disabled { opacity: .55; cursor: not-allowed; }
+.settings-button.settings-danger { border-color: #bb6055; color: #8f362d; background: #fff0ed; }
+.settings-actions { display: grid; gap: 4px; }
+
+.settings-theme { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
+.settings-theme legend { padding: 0; margin-bottom: 7px; color: #424a40; font-size: 13px; font-weight: 700; }
+.settings-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.settings-choice { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border: 1px solid #e4e6dc; border-radius: 10px; color: var(--ink); background: white; font-size: 14px; font-weight: 600; cursor: pointer; }
+.settings-choice input { width: 20px; height: 20px; margin: 0; accent-color: var(--green); }
+.settings-choice:focus-within { outline: 3px solid #799e52; outline-offset: 2px; }
+.settings-choice:has(input:checked) { border-color: var(--green); }
+
+.settings-preview { margin-top: 14px; padding: 14px; border: 1px solid #dfe5d6; border-radius: 12px; background: #f4f7ef; }
+.settings-preview h3 { margin-top: 0; }
+.settings-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 0 0 12px; }
+.settings-counts div { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--green) 8%, transparent); }
+.settings-counts dt { color: var(--muted); font-size: 12px; }
+.settings-counts dd { margin: 2px 0 0; color: var(--ink); font-family: Manrope, sans-serif; font-size: 20px; font-weight: 700; }
+
+.app-shell[data-theme="dark"] .settings-card { border-color: #303c31; background: #1b241d; }
+.app-shell[data-theme="dark"] .settings-choice { border-color: #3a473b; color: #e7ebe3; background: #121913; }
+.app-shell[data-theme="dark"] .settings-theme legend { color: #d7dfd2; }
+.app-shell[data-theme="dark"] .settings-preview { border-color: #3a473b; background: #202a21; }
+.app-shell[data-theme="dark"] .settings-button.settings-danger { border-color: #8f5a52; color: #ffb9ad; background: #442b28; }
+.app-shell[data-theme="dark"] .settings-view .settings-reminder { color: #f0c987; }
+.app-shell[data-theme="dark"] .settings-view > h1 span { color: #9dc39d; }
+
+@media (max-width: 370px) {
+  .settings-card { padding: 16px 12px; }
+  .settings-choices { grid-template-columns: 1fr; }
+}

@@ -4,6 +4,7 @@ import { downloadTextFile } from './download'
 import type { BackupFile, BackupPreview, ImportMode, LoadUnit, ThemePreference } from './domain/types'
 import { MAX_DEFAULT_REST_SECONDS } from './domain/validation'
 import { backupFileName, buildWorkoutCsv, parseBackup, previewBackup, serializeBackup } from './storage/backup'
+import { useConfirm } from './ConfirmDialog'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
 export interface SettingsPanelProps {
@@ -69,6 +70,7 @@ function plural(count: number, word: string): string {
 }
 
 export function SettingsPanel({ repository = workoutRepository, theme, onThemeChange, onDataChanged }: SettingsPanelProps) {
+  const { confirm, dialog } = useConfirm()
   const [loaded, setLoaded] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [loadUnit, setLoadUnit] = useState<LoadUnit>('kg')
@@ -224,7 +226,7 @@ export function SettingsPanel({ repository = workoutRepository, theme, onThemeCh
 
   async function runImport(mode: ImportMode) {
     if (!pendingImport) return
-    if (mode === 'replace' && !window.confirm('Replace all data on this device with this backup? Everything currently stored here will be deleted. This cannot be undone.')) {
+    if (mode === 'replace' && !await confirm({ title: 'Replace all data?', message: 'Replace all data on this device with this backup? Everything currently stored here will be deleted. This cannot be undone.', confirmLabel: 'Replace all', destructive: true })) {
       return
     }
     setImportBusy(true)
@@ -385,6 +387,7 @@ export function SettingsPanel({ repository = workoutRepository, theme, onThemeCh
 
         <p className="settings-copy">On iPhone, open this site in Safari, tap the Share button, then choose Add to Home Screen. The Home Screen app can keep its data separate from Safari, so back up before switching between them.</p>
       </section>
+      {dialog}
     </section>
   )
 }

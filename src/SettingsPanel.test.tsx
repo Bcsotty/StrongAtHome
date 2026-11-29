@@ -283,13 +283,15 @@ describe('SettingsPanel import', () => {
     const repository = createRepository()
     await repository.saveExercise(exercise('local', 'Local'))
     const { onDataChanged } = await renderPanel({ repository })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     chooseFile(JSON.stringify(backup))
     await screen.findByRole('region', { name: /import preview/i })
 
     fireEvent.click(screen.getByRole('button', { name: /replace all/i }))
+    const dialog = await screen.findByRole('dialog', { name: /replace all data/i })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
-    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(await exerciseIds(repository)).toEqual(['local'])
     expect(onDataChanged).not.toHaveBeenCalled()
     expect(screen.getByRole('region', { name: /import preview/i })).toBeInTheDocument()
@@ -300,11 +302,11 @@ describe('SettingsPanel import', () => {
     const repository = createRepository()
     await repository.saveExercise(exercise('local', 'Local'))
     const { onDataChanged } = await renderPanel({ repository })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     chooseFile(JSON.stringify(backup))
     await screen.findByRole('region', { name: /import preview/i })
 
     fireEvent.click(screen.getByRole('button', { name: /replace all/i }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /replace all data/i })).getByRole('button', { name: 'Replace all' }))
 
     expect(await screen.findByText(/backup imported/i)).toBeInTheDocument()
     expect(await exerciseIds(repository)).toEqual(['from-backup'])

@@ -275,3 +275,18 @@ html[data-theme="dark"] body { color: #e7ebe3; background: #111712; }
 .app-shell[data-theme="dark"] .form-label > span:first-child { color: #ffb9ad; }
 .app-shell[data-theme="dark"] .archived-label { color: #e1aaa1; }
 .app-shell[data-theme="dark"] .edit-set-fields > button:last-child { color: #d7dfd2; background: #2b3a2b; }
+
+/* In-app confirm/prompt dialog (replaces window.confirm / window.prompt). */
+:root { --danger: #9b2c23; --on-danger: #ffffff; }
+.app-shell[data-theme="dark"] { --danger: #ffb9ad; --on-danger: #2a0d09; }
+.confirm-backdrop { z-index: 10; }
+.confirm-dialog { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+.confirm-title { margin: 0 0 10px; color: var(--ink); font-family: Manrope, sans-serif; font-size: 22px; letter-spacing: -.6px; }
+.confirm-message { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.confirm-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 4px; }
+.confirm-actions .cancel-button, .confirm-actions .save-button, .confirm-actions .confirm-danger { min-width: 88px; min-height: 44px; padding: 0 16px; font-size: 14px; }
+.confirm-actions .save-button { margin-left: 0; }
+.confirm-danger { border: 1px solid var(--danger); border-radius: 10px; color: var(--on-danger); background: var(--danger); font-weight: 700; cursor: pointer; }
+.confirm-actions button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.app-shell[data-theme="dark"] .confirm-title { color: #e7ebe3; }
+fieldset.set-entry-form { min-width: 0; margin: 12px 0 0; padding: 13px 0 0; border-width: 1px 0 0; border-style: solid; }

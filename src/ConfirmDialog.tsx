@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { getFocusReturnTarget, useFocusTrap } from './useFocusTrap'
+import { useScrollLock } from './useScrollLock'
 
 export interface ConfirmOptions {
   title: string
@@ -47,6 +48,8 @@ export function ConfirmDialog({
     getInitialFocus: () => (isPrompt ? inputRef.current : cancelRef.current),
     returnFocusTo,
   })
+
+  useScrollLock()
 
   function submit(event: FormEvent) {
     event.preventDefault()

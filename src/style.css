@@ -109,7 +109,7 @@ h1 span { color: var(--green); }
 .load-explainer p { margin: 0; font-size: 10px; line-height: 1.55; }
 .load-explainer strong { color: #394e39; font-size: 11px; }
 .modal-backdrop { position: fixed; z-index: 5; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 14px; background: #1c261f75; }
-.exercise-modal { width: min(100%, 520px); max-height: min(92dvh, 850px); overflow-y: auto; padding: 22px 19px calc(19px + env(safe-area-inset-bottom)); border-radius: 22px; background: #fffefa; box-shadow: 0 20px 70px #18201940; }
+.exercise-modal { width: min(100%, 520px); max-height: min(92dvh, 850px); overflow-y: auto; overscroll-behavior: contain; padding: 22px 19px calc(19px + env(safe-area-inset-bottom)); border-radius: 22px; background: #fffefa; box-shadow: 0 20px 70px #18201940; }
 .modal-heading { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 19px; }
 .modal-heading h2 { margin: 6px 0 0; color: var(--ink); font-family: Manrope, sans-serif; font-size: 24px; letter-spacing: -.8px; }
 .modal-close { width: 44px; height: 44px; border: 1px solid #e8e7df; border-radius: 50%; color: #586356; background: transparent; font-size: 24px; cursor: pointer; }

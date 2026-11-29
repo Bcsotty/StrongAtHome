@@ -23,11 +23,12 @@ function dropSection(page: Page, toggleName: string): Locator {
 
 /**
  * The centre of a locator in viewport coordinates, so the gesture can start and end on it. The element is scrolled to the
- * top of the viewport first: a point outside the viewport hit-tests to nothing, and the fixed bottom navigation bar covers
- * the bottom band, so a press there lands on the nav instead of the card.
+ * middle of the viewport first: a point outside the viewport hit-tests to nothing, the fixed bottom navigation bar covers
+ * the bottom band (a press there lands on the nav), and a lifted card auto-scrolls the page when the pointer is within
+ * ~80px of the top or bottom edge, so a target aimed at the very top would scroll away from under a stationary pointer.
  */
 async function centreOf(locator: Locator): Promise<Point> {
-  await locator.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await locator.evaluate((element) => element.scrollIntoView({ block: 'center' }))
   await locator.page().waitForTimeout(50)
   const box = await locator.boundingBox()
   if (!box) throw new Error('Element has no bounding box')

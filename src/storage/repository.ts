@@ -15,6 +15,7 @@ import type {
   SetEntryDraft,
   TemplateFolder,
   TemplateInput,
+  TemplateSetTarget,
   TemplateSummary,
   ThemePreference,
   Workout,
@@ -30,9 +31,13 @@ import {
 import { autoWorkoutName } from '../domain/workoutNames'
 import { normalizeBackup } from './backup'
 import { openWorkoutDatabase } from './database'
+import { SetRepository, type FinishWorkoutResult, type SetCompletionValues, type SetCounts } from './setRepository'
 import { TemplateRepository } from './templateRepository'
+import { compareOrder, historyStores, newestCompletionFirst, type PreviousSetOptions } from './workoutHistory'
+import { addExerciseToWorkout, startWorkoutFromTemplate, type AddExerciseToWorkoutInput, type StartWorkoutFromTemplateOptions } from './workoutSetup'
 
-const historyStores = ['workouts', 'workoutExercises', 'sets'] as const
+export { NoCompletedSetsError } from './setRepository'
+
 const backupStores = [...historyStores, 'exercises', 'templates', 'templateFolders', 'preferences'] as const
 
 function recordsById<T extends { id: string }>(
@@ -64,24 +69,15 @@ function clampRestPreference(preferences?: AppPreferences): AppPreferences | und
   return { ...preferences, defaultRestSeconds: MAX_DEFAULT_REST_SECONDS }
 }
 
-const compareOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
-
-function completionSortTime(workout: Workout): number {
-  const completed = Date.parse(workout.completedAt ?? '')
-  return Number.isFinite(completed) ? completed : Date.parse(workout.startedAt)
-}
-
-function newestCompletionFirst(a: Workout, b: Workout): number {
-  return (completionSortTime(b) - completionSortTime(a)) || (Date.parse(b.startedAt) - Date.parse(a.startedAt))
-}
-
 export class WorkoutRepository {
   private readonly databaseName?: string
   private readonly templates: TemplateRepository
+  private readonly sets: SetRepository
 
   constructor(databaseName?: string) {
     this.databaseName = databaseName
     this.templates = new TemplateRepository(databaseName)
+    this.sets = new SetRepository(databaseName)
   }
 
   private database() {
@@ -478,49 +474,8 @@ export class WorkoutRepository {
     return this.templates.deleteTemplate(id)
   }
 
-  async startWorkoutFromTemplate(templateId: string, workoutName?: string): Promise<Workout> {
-    const db = await this.database()
-    const restPreference = (await this.getPreferences()).defaultRestSeconds ?? 90
-    const tx = db.transaction(['templates', 'workouts', 'workoutExercises'], 'readwrite')
-    const [template, workouts] = await Promise.all([
-      tx.objectStore('templates').get(templateId),
-      tx.objectStore('workouts').getAll(),
-    ])
-    if (!template) {
-      await tx.done
-      throw new Error('Template not found.')
-    }
-    const active = workouts.find((workout) => workout.completedAt === undefined)
-    if (active) {
-      await tx.done
-      return active
-    }
-
-    const timestamp = nowIso()
-    const workout: Workout = {
-      id: createId(),
-      name: workoutName?.trim() || template.name,
-      templateId,
-      startedAt: timestamp,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    }
-    assertValid(workout, validateWorkout)
-    const workoutExercises = template.exercises.map((exercise) => ({
-      id: createId(),
-      workoutId: workout.id,
-      exerciseId: exercise.exerciseId,
-      order: exercise.order,
-      exerciseNameSnapshot: exercise.exerciseNameSnapshot,
-      measurementModeSnapshot: exercise.measurementModeSnapshot,
-      targetSets: exercise.targetSets,
-      defaultRestSeconds: exercise.defaultRestSeconds ?? restPreference,
-    }))
-    workoutExercises.forEach((entry) => assertValid(entry, validateWorkoutExercise))
-    await tx.objectStore('workouts').add(workout)
-    await Promise.all(workoutExercises.map((entry) => tx.objectStore('workoutExercises').add(entry)))
-    await tx.done
-    return workout
+  async startWorkoutFromTemplate(templateId: string, workoutName?: string, options?: StartWorkoutFromTemplateOptions): Promise<Workout> {
+    return startWorkoutFromTemplate(await this.database(), templateId, workoutName, options)
   }
 
   async getExercisePersonalBests(exerciseId: string): Promise<ExercisePersonalBests> {
@@ -569,6 +524,14 @@ export class WorkoutRepository {
     return completed
   }
 
+  finishWorkout(workoutId: string): Promise<FinishWorkoutResult> {
+    return this.sets.finishWorkout(workoutId)
+  }
+
+  countIncompleteSets(workoutId: string): Promise<SetCounts> {
+    return this.sets.countIncompleteSets(workoutId)
+  }
+
   async deleteWorkout(id: string): Promise<void> {
     const db = await this.database()
     const tx = db.transaction(['workouts', 'workoutExercises', 'sets'], 'readwrite')
@@ -583,45 +546,8 @@ export class WorkoutRepository {
     await tx.done
   }
 
-  async addExerciseToWorkout(input: {
-    workoutId: string
-    exerciseId: string
-    /** Kept for caller compatibility; the repository assigns the next available order. */
-    order: number
-    notes?: string
-    targetSets?: WorkoutExercise['targetSets']
-    defaultRestSeconds?: number
-  }): Promise<WorkoutExercise> {
-    const tx = (await this.database()).transaction(['workouts', 'exercises', 'workoutExercises'], 'readwrite')
-    const done = tx.done
-    // Read requests can fail before the write awaits transaction completion.
-    void done.catch(() => {})
-    const entries = tx.objectStore('workoutExercises')
-    const [workout, exercise] = await Promise.all([
-      tx.objectStore('workouts').get(input.workoutId),
-      tx.objectStore('exercises').get(input.exerciseId),
-    ])
-    if (!workout) throw new Error('Workout not found.')
-    if (!exercise || exercise.archived) throw new Error('Choose an active exercise from the catalog.')
-    const existing = await entries.index('by-workout').getAll(input.workoutId)
-    if (existing.some((entry) => entry.exerciseId === input.exerciseId)) {
-      throw new Error('This exercise is already in the workout. Add another set in its existing section.')
-    }
-
-    const entry: WorkoutExercise = {
-      id: createId(),
-      workoutId: input.workoutId,
-      exerciseId: input.exerciseId,
-      order: existing.reduce((max, entry) => Math.max(max, entry.order), -1) + 1,
-      notes: input.notes,
-      exerciseNameSnapshot: exercise.name,
-      measurementModeSnapshot: exercise.measurementMode,
-      targetSets: input.targetSets,
-      defaultRestSeconds: input.defaultRestSeconds,
-    }
-    assertValid(entry, validateWorkoutExercise)
-    await Promise.all([entries.put(entry), done])
-    return entry
+  async addExerciseToWorkout(input: AddExerciseToWorkoutInput): Promise<WorkoutExercise> {
+    return addExerciseToWorkout(await this.database(), input)
   }
 
   async listWorkoutExercises(workoutId: string): Promise<WorkoutExercise[]> {
@@ -661,60 +587,25 @@ export class WorkoutRepository {
     await tx.done
   }
 
-  private async writeSet(entry: SetEntry): Promise<SetEntry> {
-    const tx = (await this.database()).transaction(['workoutExercises', 'sets'], 'readwrite')
-    const done = tx.done
-    void done.catch(() => {})
-    const workoutExercise = await tx.objectStore('workoutExercises').get(entry.workoutExerciseId)
-    if (!workoutExercise) throw new Error('Workout exercise not found.')
-    assertValid(entry, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
-    await Promise.all([tx.objectStore('sets').put(entry), done])
-    return entry
+  saveSet(draft: SetEntryDraft): Promise<SetEntry> {
+    return this.sets.saveSet(draft)
   }
 
-  async saveSet(draft: SetEntryDraft): Promise<SetEntry> {
-    const timestamp = nowIso()
-    return this.writeSet({ ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp, completedAt: draft.completedAt ?? timestamp })
+  updateSet(entry: SetEntry): Promise<void> {
+    return this.sets.updateSet(entry)
   }
 
-  async updateSet(entry: SetEntry): Promise<void> {
-    await this.writeSet({ ...entry, updatedAt: nowIso() })
+  listSets(workoutExerciseId: string): Promise<SetEntry[]> {
+    return this.sets.listSets(workoutExerciseId)
   }
 
-  async listSets(workoutExerciseId: string): Promise<SetEntry[]> {
-    const db = await this.database()
-    return (await db.getAllFromIndex('sets', 'by-workout-exercise', workoutExerciseId)).sort((a, b) => a.order - b.order)
-  }
-
-  async deleteSet(id: string): Promise<void> {
-    await (await this.database()).delete('sets', id)
+  deleteSet(id: string): Promise<void> {
+    return this.sets.deleteSet(id)
   }
 
   /** Deletes a set and renumbers its siblings to 0..n-1 atomically; returns the remaining sets in order. */
-  async deleteSetAndRenumber(id: string): Promise<SetEntry[]> {
-    const tx = (await this.database()).transaction('sets', 'readwrite')
-    const done = tx.done
-    void done.catch(() => {})
-    try {
-      const store = tx.store
-      const target = await store.get(id)
-      if (!target) throw new Error('Set not found. It may already have been deleted.')
-      await store.delete(id)
-      const siblings = (await store.index('by-workout-exercise').getAll(target.workoutExerciseId)).sort(compareOrder)
-      const timestamp = nowIso()
-      const renumbered = siblings.map((set, order) => set.order === order ? set : { ...set, order, updatedAt: timestamp })
-      await Promise.all(renumbered.filter((set, index) => set !== siblings[index]).map((set) => store.put(set)))
-      await done
-      return renumbered
-    } catch (error) {
-      try {
-        tx.abort()
-      } catch {
-        // IndexedDB may already have aborted on a failed request.
-      }
-      await done.catch(() => {})
-      throw error
-    }
+  deleteSetAndRenumber(id: string): Promise<SetEntry[]> {
+    return this.sets.deleteSetAndRenumber(id)
   }
 
   async getPreferences(): Promise<AppPreferences> {
@@ -740,15 +631,24 @@ export class WorkoutRepository {
     await (await this.database()).put('preferences', { ...preferences, theme })
   }
 
-  async getRecentSetForExercise(exerciseId: string): Promise<SetEntry | undefined> {
-    const db = await this.database()
-    const workoutExercises = await db.getAllFromIndex('workoutExercises', 'by-exercise', exerciseId)
-    const completedEntries = await Promise.all(workoutExercises.map(async (entry) => {
-      const workout = await db.get('workouts', entry.workoutId)
-      if (!workout?.completedAt) return []
-      return (await this.listSets(entry.id)).filter((set) => set.completedAt !== undefined)
-    }))
-    return completedEntries.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+  addPlannedSet(workoutExerciseId: string, values?: TemplateSetTarget): Promise<SetEntry> {
+    return this.sets.addPlannedSet(workoutExerciseId, values)
+  }
+
+  setSetCompletion(setId: string, completed: boolean, values?: SetCompletionValues): Promise<SetEntry> {
+    return this.sets.setSetCompletion(setId, completed, values)
+  }
+
+  getRecentSetForExercise(exerciseId: string): Promise<SetEntry | undefined> {
+    return this.sets.getRecentSetForExercise(exerciseId)
+  }
+
+  listPreviousSets(exerciseId: string, options?: PreviousSetOptions): Promise<SetEntry[]> {
+    return this.sets.listPreviousSets(exerciseId, options)
+  }
+
+  listPreviousSetsForExercises(exerciseIds: string[], options?: PreviousSetOptions): Promise<Record<string, SetEntry[]>> {
+    return this.sets.listPreviousSetsForExercises(exerciseIds, options)
   }
 }
 

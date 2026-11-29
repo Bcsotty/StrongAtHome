@@ -156,10 +156,24 @@ describe('TemplateEditor — creating', () => {
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: template.id }))
   })
 
+  it('saves blank targets as empty planned sets', async () => {
+    const { onSaved } = await setup()
+    fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Open' } })
+    await pickExercises('Barbell bench press')
+    fireEvent.click(within(exerciseCard('Barbell bench press')).getByRole('button', { name: 'Add set to Barbell bench press' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    const [template] = await savedTemplates()
+    expect(template.exercises[0].targetSets).toEqual([{}, {}])
+  })
+
   it('names the exercise and set in an inline alert for an invalid target', async () => {
     await setup()
     fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Bad' } })
     await pickExercises('Barbell bench press')
+    fireEvent.change(within(setGroup('Barbell bench press', 1)).getByLabelText('Reps'), { target: { value: '0' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
 
@@ -190,6 +204,122 @@ describe('TemplateEditor — creating', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
     expect((await savedTemplates())[0].folderId).toBe(folder.id)
+  })
+
+  describe('New folder', () => {
+    async function draftWithContent() {
+      const result = await setup()
+      fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Day 1' } })
+      await pickExercises('Barbell bench press')
+      fireEvent.change(within(setGroup('Barbell bench press', 1)).getByLabelText('Reps'), { target: { value: '8' } })
+      fireEvent.change(within(exerciseCard('Barbell bench press')).getByLabelText('Rest after each set (sec)'), { target: { value: '90' } })
+      return result
+    }
+
+    const openPrompt = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
+      return screen.findByRole('dialog', { name: 'New folder' })
+    }
+
+    function expectDraftIntact() {
+      expect(screen.getByLabelText('Template name')).toHaveValue('Day 1')
+      expect(within(setGroup('Barbell bench press', 1)).getByLabelText('Reps')).toHaveValue(8)
+      expect(within(exerciseCard('Barbell bench press')).getByLabelText('Rest after each set (sec)')).toHaveValue(90)
+    }
+
+    it('offers a New folder button next to the Folder select', async () => {
+      await setup()
+
+      const button = screen.getByRole('button', { name: 'New folder' })
+      expect(button).toBeVisible()
+      expect(button).toHaveAttribute('type', 'button')
+    })
+
+    it('creates a folder through the in-app prompt, selects it and keeps the draft', async () => {
+      const { onSaved } = await draftWithContent()
+
+      const dialog = await openPrompt()
+      fireEvent.change(within(dialog).getByLabelText('Folder name'), { target: { value: '  Push  ' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create folder' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      const select = screen.getByLabelText('Folder')
+      await waitFor(() => expect(within(select).getByRole('option', { name: 'Push' })).toBeVisible())
+      const [folder] = await repository.listTemplateFolders()
+      expect(folder.name).toBe('Push')
+      expect(select).toHaveValue(folder.id)
+      expect(within(select).getByRole('option', { name: 'Push' })).toBeVisible()
+      expectDraftIntact()
+      expect(screen.queryByRole('alert')).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+      expect((await savedTemplates())[0].folderId).toBe(folder.id)
+    })
+
+    it('leaves everything unchanged when the prompt is cancelled', async () => {
+      await draftWithContent()
+
+      const dialog = await openPrompt()
+      fireEvent.change(within(dialog).getByLabelText('Folder name'), { target: { value: 'Nope' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(await repository.listTemplateFolders()).toEqual([])
+      expect(screen.getByLabelText('Folder')).toHaveValue('')
+      expectDraftIntact()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('keeps the current folder selection when creation is cancelled', async () => {
+      await setup({}, async () => { await repository.createTemplateFolder('5-day') })
+      const [existing] = await repository.listTemplateFolders()
+      fireEvent.change(screen.getByLabelText('Folder'), { target: { value: existing.id } })
+
+      const dialog = await openPrompt()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(screen.getByLabelText('Folder')).toHaveValue(existing.id)
+    })
+
+    it('shows an error and keeps the draft when the name is blank', async () => {
+      await draftWithContent()
+
+      const dialog = await openPrompt()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create folder' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Folder name is required.')
+      expect(await repository.listTemplateFolders()).toEqual([])
+      expect(screen.getByLabelText('Folder')).toHaveValue('')
+      expectDraftIntact()
+    })
+
+    it('shows an error for a name over 60 characters', async () => {
+      await draftWithContent()
+
+      const dialog = await openPrompt()
+      fireEvent.change(within(dialog).getByLabelText('Folder name'), { target: { value: 'x'.repeat(61) } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create folder' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Folder name must be at most 60 characters.')
+      expectDraftIntact()
+    })
+
+    it('shows a generic error when the repository fails, then clears it after a success', async () => {
+      await draftWithContent()
+      vi.spyOn(repository, 'createTemplateFolder').mockRejectedValueOnce(new Error('disk full'))
+
+      fireEvent.change(within(await openPrompt()).getByLabelText('Folder name'), { target: { value: 'Push' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Create folder' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the folder.')
+      expectDraftIntact()
+
+      fireEvent.change(within(await openPrompt()).getByLabelText('Folder name'), { target: { value: 'Push' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Create folder' }))
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+      expect(screen.getByLabelText('Folder')).not.toHaveValue('')
+    })
   })
 
   it('calls onCancel without saving', async () => {

@@ -177,7 +177,7 @@ export function App() {
           </button>
         ))}
       </nav>
-      <ActiveTimerBanner onOpenWorkout={() => setActivePage('Workout')} />
+      <ActiveTimerBanner activePage={activePage} onOpenWorkout={() => setActivePage('Workout')} />
     </main>
   )
 }

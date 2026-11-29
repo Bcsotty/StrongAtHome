@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import './timerBar.css'
+import { formatClock } from './domain/clock'
+import { computeActiveRest, type ActiveRest } from './domain/restTimer'
 import { restTimerStorageKey, stopwatchStorageKey } from './domain/timers'
-import type { SetEntry, WorkoutExercise } from './domain/types'
+import { displayWorkoutName } from './domain/workoutNames'
+import type { WorkoutExercise } from './domain/types'
+import { alertRestFinished, installRestAudioUnlock } from './restAlerts'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
 interface StopwatchItem {
@@ -10,20 +15,16 @@ interface StopwatchItem {
 }
 
 interface TimerState {
+  workoutId?: string
+  workoutName?: string
+  workoutStartedAt?: number
   stopwatches: StopwatchItem[]
-  restEndsAt?: number
-  restLabel?: string
-  restSetId?: string
-}
-
-function formatTimer(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return `${minutes}:${seconds.toString().padStart(2, '0')}`
+  rest?: ActiveRest
 }
 
 // Identity differs from every state produced by refresh(), so the first real result can be told apart.
 const EMPTY_TIMERS: TimerState = { stopwatches: [] }
+const WORKOUT_PAGE = 'Workout'
 
 function spokenDuration(totalSeconds: number): string {
   const seconds = Math.max(0, Math.round(totalSeconds))
@@ -35,12 +36,22 @@ function spokenDuration(totalSeconds: number): string {
   return parts.join(' ')
 }
 
-function latestSet(sets: SetEntry[]): SetEntry | undefined {
-  return sets.sort((first, second) => second.createdAt.localeCompare(first.createdAt))[0]
+function readNumber(key: string): number | undefined {
+  try {
+    const value = Number(localStorage.getItem(key))
+    return Number.isFinite(value) && value > 0 ? value : undefined
+  } catch {
+    return undefined
+  }
 }
 
-export function ActiveTimerBanner({ repository = workoutRepository, onOpenWorkout }: {
+/**
+ * Tracks the in-progress workout's timers on every page and raises the rest-finished cue and notification.
+ * The visible bar is only rendered away from the Workout page; the tracking and alerts always run.
+ */
+export function ActiveTimerBanner({ repository = workoutRepository, activePage, onOpenWorkout }: {
   repository?: WorkoutRepository
+  activePage: string
   onOpenWorkout: () => void
 }) {
   const [timers, setTimers] = useState<TimerState>(EMPTY_TIMERS)
@@ -50,62 +61,57 @@ export function ActiveTimerBanner({ repository = workoutRepository, onOpenWorkou
   const previousTimers = useRef<TimerState | undefined>(undefined)
   const restSkipped = useRef(false)
 
+  useEffect(() => installRestAudioUnlock(), [])
+
   useEffect(() => {
     let mounted = true
+    let deadlineTimer: number | undefined
     const refresh = async () => {
       try {
+        window.clearTimeout(deadlineTimer)
         const workout = await repository.getActiveWorkout()
         if (!workout) {
           if (mounted) setTimers({ stopwatches: [] })
           return
         }
         const entries: WorkoutExercise[] = await repository.listWorkoutExercises(workout.id)
-        const stopwatches: StopwatchItem[] = []
         const sets = (await Promise.all(entries.map((entry) => repository.listSets(entry.id)))).flat()
+        const stopwatches: StopwatchItem[] = []
         for (const entry of entries) {
-          const startedAt = Number(localStorage.getItem(stopwatchStorageKey(entry.id)))
-          if (Number.isFinite(startedAt) && startedAt > 0) {
-            stopwatches.push({ workoutExerciseId: entry.id, label: entry.exerciseNameSnapshot, startedAt })
-          }
+          const startedAt = readNumber(stopwatchStorageKey(entry.id))
+          if (startedAt !== undefined) stopwatches.push({ workoutExerciseId: entry.id, label: entry.exerciseNameSnapshot, startedAt })
         }
-        const lastSet = latestSet(sets)
-        const lastExercise = lastSet ? entries.find((entry) => entry.id === lastSet.workoutExerciseId) : undefined
-        const restSeconds = lastSet?.restSecondsAfter ?? lastExercise?.defaultRestSeconds
-        let restDeadline = lastSet && restSeconds && restSeconds > 0
-          ? Date.parse(lastSet.createdAt) + restSeconds * 1000
-          : undefined
-        if (lastSet && restDeadline !== undefined) {
-          const storedDeadline = Number(localStorage.getItem(restTimerStorageKey(lastSet.id)))
-          if (Number.isFinite(storedDeadline) && storedDeadline > 0) restDeadline = storedDeadline
-          if (restDeadline <= Date.now()) localStorage.removeItem(restTimerStorageKey(lastSet.id))
-        }
-        if (mounted) {
-          setNow(Date.now())
-          setTimers({
-            stopwatches,
-            restEndsAt: restDeadline && restDeadline > Date.now() ? restDeadline : undefined,
-            restLabel: lastExercise?.exerciseNameSnapshot,
-            restSetId: lastSet?.id,
-          })
-        }
+        const current = Date.now()
+        const rest = computeActiveRest({ entries, sets, now: current, storedDeadline: (setId) => readNumber(restTimerStorageKey(setId)) })
+        if (!mounted) return
+        setNow(current)
+        setTimers({ workoutId: workout.id, workoutName: displayWorkoutName(workout), workoutStartedAt: Date.parse(workout.startedAt), stopwatches, rest })
+        // Re-check right at the deadline so the cue is not up to a second late.
+        if (rest) deadlineTimer = window.setTimeout(() => { void refresh() }, Math.max(0, rest.endsAt - current) + 25)
       } catch {
         // Timer visibility is best-effort; do not interrupt workout capture if storage is unavailable.
       }
     }
+    // A timer that was throttled or suspended in the background is recomputed from wall-clock deadlines on return.
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh() }
 
     void refresh()
     const interval = window.setInterval(() => { void refresh() }, 1000)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       mounted = false
       window.clearInterval(interval)
+      window.clearTimeout(deadlineTimer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [repository])
 
+  const hasWorkout = timers.workoutId !== undefined
   useEffect(() => {
-    if (!timers.stopwatches.length && timers.restEndsAt === undefined) return
+    if (!hasWorkout) return
     const interval = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(interval)
-  }, [timers.restEndsAt, timers.stopwatches.length])
+  }, [hasWorkout])
 
   useEffect(() => {
     if (timers === EMPTY_TIMERS) return
@@ -120,51 +126,84 @@ export function ActiveTimerBanner({ repository = workoutRepository, onOpenWorkou
     for (const timer of previous.stopwatches) {
       if (!timers.stopwatches.some((item) => item.workoutExerciseId === timer.workoutExerciseId)) messages.push(`Stopwatch stopped for ${timer.label}`)
     }
-    const label = timers.restLabel ?? 'between sets'
-    if (timers.restEndsAt !== undefined && (previous.restEndsAt === undefined || previous.restSetId !== timers.restSetId)) {
+    const { rest } = timers
+    const before = previous.rest
+    if (rest && (!before || before.setId !== rest.setId)) {
       restSkipped.current = false
-      messages.push(`Rest started for ${label}, ${spokenDuration((timers.restEndsAt - Date.now()) / 1000)}`)
-    } else if (timers.restEndsAt === undefined && previous.restEndsAt !== undefined) {
-      if (!restSkipped.current) messages.push(`Rest finished for ${previous.restLabel ?? 'between sets'}`)
+      messages.push(`Rest started for ${rest.label}, ${spokenDuration((rest.endsAt - Date.now()) / 1000)}`)
+    } else if (!rest && before) {
+      // Only a countdown that actually reached 0 in this workout is "finished": not a skip, an unchecked set, or a finished workout.
+      const ranOut = previous.workoutId === timers.workoutId && !restSkipped.current && before.endsAt <= Date.now()
+      if (ranOut) {
+        messages.push(`Rest finished for ${before.label}`)
+        alertRestFinished(before, Date.now())
+      }
       restSkipped.current = false
     }
     if (messages.length > 0) setAnnouncement(messages.join('. '))
   }, [timers])
 
   function adjustRestTimer(seconds: number) {
-    if (!timers.restSetId || timers.restEndsAt === undefined) return
-    const deadline = seconds === 0 ? Date.now() : timers.restEndsAt + seconds * 1000
-    try { localStorage.setItem(restTimerStorageKey(timers.restSetId), deadline.toString()) } catch { /* best effort */ }
+    const { rest } = timers
+    if (!rest) return
+    const deadline = seconds === 0 ? Date.now() : rest.endsAt + seconds * 1000
+    try { localStorage.setItem(restTimerStorageKey(rest.setId), deadline.toString()) } catch { /* best effort */ }
     restSkipped.current = seconds === 0
     setAnnouncement(seconds === 0 ? 'Rest skipped' : `Rest extended by ${seconds} seconds, ${spokenDuration((deadline - Date.now()) / 1000)} remaining`)
-    setTimers((current) => ({ ...current, restEndsAt: seconds === 0 ? undefined : deadline }))
+    setTimers((current) => ({ ...current, rest: seconds === 0 ? undefined : { ...rest, endsAt: deadline, totalSeconds: rest.totalSeconds + seconds } }))
   }
 
-  const hasTimers = timers.stopwatches.length > 0 || timers.restEndsAt !== undefined
+  const showBar = hasWorkout && activePage !== WORKOUT_PAGE
+  const barRef = useRef<HTMLElement>(null)
+
+  // Reserve room at the end of the page for the fixed bar, using its measured height (it grows with stopwatches and rest).
+  useEffect(() => {
+    const root = document.documentElement
+    const bar = barRef.current
+    if (!showBar || !bar) return
+    const measure = () => root.style.setProperty('--timer-bar-height', `${Math.ceil(bar.getBoundingClientRect().height)}px`)
+    measure()
+    root.classList.add('has-timer-bar')
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    observer?.observe(bar)
+    return () => {
+      observer?.disconnect()
+      root.classList.remove('has-timer-bar')
+      root.style.removeProperty('--timer-bar-height')
+    }
+  }, [showBar])
+
+  const { rest, workoutName = '' } = timers
+  const elapsed = formatClock((timers.workoutStartedAt ? now - timers.workoutStartedAt : 0) / 1000)
 
   return (
     <>
     <div className="sr-only" role="status">{announcement}</div>
-    {hasTimers && <aside className="global-active-timers" aria-label="Active workout timers">
-      <div className="global-timer-items">
+    {showBar && <aside className="timer-bar" ref={barRef} aria-label="Active workout timers">
+      <button type="button" className="timer-bar-open" aria-label={`Open workout ${workoutName}`} onClick={onOpenWorkout} />
+      <div className="timer-bar-body">
+        <div className="timer-bar-head">
+          <span className="timer-bar-name">{workoutName}</span>
+          <strong className="timer-bar-elapsed">{elapsed}</strong>
+          <span className="timer-bar-chevron" aria-hidden="true">›</span>
+        </div>
         {timers.stopwatches.map((timer) => (
-          <div className="global-timer-item stopwatch-item" key={timer.workoutExerciseId}>
-            <span className="global-timer-label">STOPWATCH · {timer.label}</span>
-            <strong>{formatTimer(Math.max(0, Math.floor((now - timer.startedAt) / 1000)))}</strong>
+          <div className="timer-bar-item" key={timer.workoutExerciseId}>
+            <span className="timer-bar-label">STOPWATCH · {timer.label}</span>
+            <strong>{formatClock(Math.max(0, Math.floor((now - timer.startedAt) / 1000)))}</strong>
           </div>
         ))}
-        {timers.restEndsAt !== undefined && (
-          <div className="global-timer-item rest-item">
-            <span className="global-timer-label">REST · {timers.restLabel ?? 'Between sets'}</span>
-            <strong>{formatTimer(Math.max(0, Math.ceil((timers.restEndsAt - now) / 1000)))}</strong>
-            <div className="global-rest-actions">
+        {rest && (
+          <div className="timer-bar-item timer-bar-rest">
+            <span className="timer-bar-label">REST · {rest.label}</span>
+            <strong>{formatClock(Math.max(0, Math.ceil((rest.endsAt - now) / 1000)))}</strong>
+            <div className="timer-bar-actions">
               <button type="button" aria-label="Skip rest timer" onClick={() => adjustRestTimer(0)}>Skip</button>
               <button type="button" aria-label="Add 15 seconds to rest timer" onClick={() => adjustRestTimer(15)}>+15s</button>
             </div>
           </div>
         )}
       </div>
-      <button type="button" className="global-timer-open" onClick={onOpenWorkout}>Workout</button>
     </aside>}
     </>
   )

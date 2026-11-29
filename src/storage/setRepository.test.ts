@@ -3,7 +3,7 @@ import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { Exercise, Workout } from '../domain/types'
 import { DomainValidationError } from '../domain/validation'
-import { closeWorkoutDatabase } from './database'
+import { closeWorkoutDatabase, openWorkoutDatabase } from './database'
 import { WorkoutRepository } from './repository'
 import { SetRepository } from './setRepository'
 
@@ -152,4 +152,99 @@ it('refuses planned-row changes in a completed workout', async () => {
   await expect(repository.addPlannedSet(entry.id)).rejects.toThrow(/workout.*completed/i)
   await expect(repository.setSetCompletion(logged.id, false)).rejects.toThrow(/workout.*completed/i)
   expect(await repository.listSets(entry.id)).toEqual([logged])
+})
+
+it('seeds newly added exercises from checked history, with at least one planned row', async () => {
+  const other = { ...exercise, id: 'row', name: 'Row' }
+  await repository.saveExercise(exercise)
+  await repository.saveExercise(other)
+  const previous = await saveSession('previous', 1, 2)
+  await repository.saveSet({ workoutExerciseId: previous.id, order: 0, reps: 8, loadAdjustmentKg: 2, restSecondsAfter: 30 })
+  await repository.saveSet({ workoutExerciseId: previous.id, order: 2, reps: 6, loadAdjustmentKg: -1 })
+  await repository.saveDefaultRestSeconds(70)
+  await repository.saveWorkout(workout)
+
+  const seeded = await repository.addExerciseToWorkout({
+    workoutId: workout.id, exerciseId: exercise.id, order: 0, seedPlannedSets: true,
+  })
+  const blank = await repository.addExerciseToWorkout({
+    workoutId: workout.id, exerciseId: other.id, order: 1, seedPlannedSets: true, defaultRestSeconds: 0,
+  })
+  const seededSets = await repository.listSets(seeded.id)
+  const blankSets = await repository.listSets(blank.id)
+  expect(seededSets).toMatchObject([
+    { order: 0, reps: 8, loadAdjustmentKg: 2, restSecondsAfter: 70 },
+    { order: 1, reps: 6, loadAdjustmentKg: -1, restSecondsAfter: 70 },
+  ])
+  expect(blankSets).toMatchObject([{ order: 0, reps: undefined, restSecondsAfter: 0 }])
+  expect([...seededSets, ...blankSets].map((set) => set.completedAt)).toEqual([undefined, undefined, undefined])
+})
+
+it('keeps previous compatible values when a catalog exercise changes measurement mode', async () => {
+  await repository.saveExercise(exercise)
+  const previous = await saveSession('previous', 1, 2)
+  await repository.saveSet({ workoutExerciseId: previous.id, order: 0, reps: 8, loadAdjustmentKg: 2 })
+  await repository.saveExercise({ ...exercise, measurementMode: 'time-load' })
+  await repository.saveWorkout(workout)
+  const seeded = await repository.addExerciseToWorkout({
+    workoutId: workout.id, exerciseId: exercise.id, order: 0, seedPlannedSets: true,
+  })
+  expect(await repository.listSets(seeded.id)).toMatchObject([
+    { order: 0, reps: undefined, durationSeconds: undefined, loadAdjustmentKg: 2, restSecondsAfter: 90 },
+  ])
+})
+
+it('seeds template-length rows with previous values first and template rest overrides', async () => {
+  const timed: Exercise = { ...exercise, id: 'plank', name: 'Plank', measurementMode: 'time' }
+  await repository.saveExercise(exercise)
+  await repository.saveExercise(timed)
+  await repository.saveDefaultRestSeconds(75)
+  const previous = await saveSession('previous', 1, 2)
+  await repository.saveSet({ workoutExerciseId: previous.id, order: 0, reps: 8, restSecondsAfter: 99 })
+  const template = await repository.createTemplate({ name: 'Session', exercises: [
+    { exerciseId: exercise.id, defaultRestSeconds: 55, targetSets: [
+      { reps: 10, loadAdjustmentKg: 10, restSecondsAfter: 0 }, { reps: 12, loadAdjustmentKg: 11 },
+    ] },
+    { exerciseId: timed.id, targetSets: [{ durationSeconds: 40 }] },
+  ] })
+
+  const session = await repository.startWorkoutFromTemplate(template.id, undefined, { seedPlannedSets: true })
+  const [press, plank] = await repository.listWorkoutExercises(session.id)
+  const pressSets = await repository.listSets(press.id)
+  const plankSets = await repository.listSets(plank.id)
+  expect(pressSets).toMatchObject([
+    { order: 0, reps: 8, loadAdjustmentKg: undefined, restSecondsAfter: 0 },
+    { order: 1, reps: 12, loadAdjustmentKg: 11, restSecondsAfter: 55 },
+  ])
+  expect(plankSets).toMatchObject([{ order: 0, durationSeconds: 40, restSecondsAfter: 75 }])
+  expect([...pressSets, ...plankSets].map((set) => set.completedAt)).toEqual([undefined, undefined, undefined])
+  expect(await repository.startWorkoutFromTemplate(template.id, undefined, { seedPlannedSets: true })).toEqual(session)
+  expect(await repository.listSets(press.id)).toHaveLength(2)
+})
+
+it('seeds one blank row for a template exercise with no targets', async () => {
+  await repository.saveExercise(exercise)
+  const template = await repository.createTemplate({
+    name: 'Session', exercises: [{ exerciseId: exercise.id, targetSets: [{ reps: 5 }] }],
+  })
+  // Legacy snapshots may contain empty target lists even though the editor requires a target.
+  const db = await openWorkoutDatabase(databaseName)
+  await db.put('templates', { ...template, exercises: [{ ...template.exercises[0], targetSets: [] }] })
+  const session = await repository.startWorkoutFromTemplate(template.id, undefined, { seedPlannedSets: true })
+  const [entry] = await repository.listWorkoutExercises(session.id)
+  expect(await repository.listSets(entry.id)).toMatchObject([{ order: 0, reps: undefined, restSecondsAfter: 90 }])
+})
+
+it('does not seed a template or a manually added exercise unless opted in', async () => {
+  const other = { ...exercise, id: 'row', name: 'Row' }
+  await repository.saveExercise(exercise)
+  await repository.saveExercise(other)
+  const template = await repository.createTemplate({
+    name: 'Session', exercises: [{ exerciseId: exercise.id, targetSets: [{ reps: 5 }] }],
+  })
+  const session = await repository.startWorkoutFromTemplate(template.id, undefined, { seedPlannedSets: false })
+  const [entry] = await repository.listWorkoutExercises(session.id)
+  const added = await addExercise(session.id, other.id)
+  expect(await repository.listSets(entry.id)).toEqual([])
+  expect(await repository.listSets(added.id)).toEqual([])
 })

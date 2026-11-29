@@ -1,6 +1,7 @@
 import { createId, nowIso } from '../domain/ids'
 import type { SetEntry, SetEntryDraft, TemplateSetTarget, WorkoutExercise } from '../domain/types'
 import { assertValid, validateSetEntry } from '../domain/validation'
+import { usesLoad, usesReps, usesTime } from '../measurement'
 import { openWorkoutDatabase } from './database'
 import { compareOrder, historyStores, readPreviousSets, type HistoryStores, type HistoryTransaction, type PreviousSetOptions } from './workoutHistory'
 
@@ -21,6 +22,24 @@ function buildPlannedSet(
     updatedAt: timestamp,
   }
   return assertValid(entry, (value) => validateSetEntry(value, exercise.measurementModeSnapshot))
+}
+
+/** Builds and validates rows before the caller queues any writes. */
+export function buildSeededSets(
+  exercise: WorkoutExercise, previous: SetEntry[], restPreference: number | undefined, timestamp: string, targets?: TemplateSetTarget[],
+): SetEntry[] {
+  const count = Math.max(1, targets?.length ?? previous.length)
+  const mode = exercise.measurementModeSnapshot
+  return Array.from({ length: count }, (_, order) => {
+    const target = targets?.[order]
+    const values = previous[order] ?? target
+    return buildPlannedSet(exercise, order, {
+      reps: usesReps(mode) ? values?.reps : undefined,
+      durationSeconds: usesTime(mode) ? values?.durationSeconds : undefined,
+      loadAdjustmentKg: usesLoad(mode) ? values?.loadAdjustmentKg : undefined,
+      restSecondsAfter: target?.restSecondsAfter,
+    }, restPreference, timestamp)
+  })
 }
 
 async function requireActiveExercise<Stores extends HistoryStores>(tx: HistoryTransaction<Stores>, id: string): Promise<WorkoutExercise> {

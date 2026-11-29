@@ -483,10 +483,13 @@ describe('WorkoutRepository', () => {
     await repository.moveTemplateToFolder(template.id, folder.id)
     const filedTemplate = await repository.getTemplate(template.id)
     const active = await repository.startOrResumeWorkout('Still logging')
-    await repository.addExerciseToWorkout({ workoutId: active.id, exerciseId: exercise.id, order: 0 })
+    const activeEntry = await repository.addExerciseToWorkout({ workoutId: active.id, exerciseId: exercise.id, order: 0 })
+    const checked = await repository.saveSet({ workoutExerciseId: activeEntry.id, order: 0, reps: 5, completedAt: timestamp })
+    const unchecked = await repository.saveSet({ workoutExerciseId: activeEntry.id, order: 1, reps: 6, loadAdjustmentKg: 2 })
+    await repository.updateSet({ ...unchecked, completedAt: undefined, reps: undefined })
 
     const exported = await repository.exportBackup()
-    expect(exported.formatVersion).toBe(2)
+    expect(exported.formatVersion).toBe(3)
     expect(exported.data.templateFolders).toEqual([folder])
     const parsed = parseBackup(serializeBackup(exported))
     expect(parsed.ok).toBe(true)
@@ -496,10 +499,42 @@ describe('WorkoutRepository', () => {
 
     expect((await restored.exportBackup()).data).toEqual(parsed.backup.data)
     expect(await restored.getActiveWorkout()).toEqual(active)
+    expect(await restored.listSets(activeEntry.id)).toMatchObject([
+      { id: checked.id, completedAt: timestamp, reps: 5 },
+      { id: unchecked.id, loadAdjustmentKg: 2 },
+    ])
+    const restoredPlanned = (await restored.listSets(activeEntry.id))[1]
+    expect(restoredPlanned.completedAt).toBeUndefined()
+    expect(restoredPlanned.reps).toBeUndefined()
     expect((await restored.getWorkoutDetail(completed.id))?.exercises[0].sets).toEqual([first, middle, last])
     expect(await restored.listTemplates()).toEqual([filedTemplate])
     expect(await restored.listTemplateFolders()).toEqual([folder])
     expect(await restored.getPreferences()).toEqual({ id: 'app', loadUnit: 'lb', defaultRestSeconds: 45, theme: 'dark' })
+  })
+
+  it('rejects a planned row in a completed workout on replace', async () => {
+    const entry = {
+      id: 'entry', workoutId: workout.id, exerciseId: exercise.id, order: 0,
+      exerciseNameSnapshot: exercise.name, measurementModeSnapshot: exercise.measurementMode,
+    }
+    const set = { id: 'planned', workoutExerciseId: entry.id, order: 0, createdAt: timestamp, updatedAt: timestamp }
+    const backup = { ...makeBackup({ workouts: [{ ...workout, completedAt: timestamp }], workoutExercises: [entry], sets: [set] }), formatVersion: 3 as const }
+    await expect(repository.importBackup(backup, 'replace')).rejects.toThrow('Set "planned" in a completed workout must be marked complete.')
+    expect(await repository.listWorkouts()).toEqual([])
+  })
+
+  it('rejects a merge that completes a workout still containing a planned row', async () => {
+    await repository.saveWorkout(workout)
+    await repository.saveExercise(exercise)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    const set = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5 })
+    await repository.updateSet({ ...set, completedAt: undefined })
+    const completedWorkout = { ...workout, completedAt: timestamp }
+
+    // Even a legacy backup must pass the invariant against planned rows already in the database.
+    await expect(repository.importBackup(makeBackup({ workouts: [completedWorkout] }), 'merge'))
+      .rejects.toThrow(`Set "${set.id}" in a completed workout must be marked complete.`)
+    expect(await repository.getActiveWorkout()).toEqual(workout)
   })
 
   it('resolves a template folder from the destination on merge, but not on replace', async () => {
@@ -588,9 +623,9 @@ describe('WorkoutRepository', () => {
     const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
     const set = { id: 'incoming', workoutExerciseId: entry.id, order: 0, reps: 4, createdAt: timestamp, updatedAt: timestamp }
     await repository.importBackup(makeBackup({ sets: [set] }), 'merge')
-    expect(await repository.listSets(entry.id)).toEqual([set])
+    expect(await repository.listSets(entry.id)).toEqual([{ ...set, completedAt: set.createdAt }])
 
-    const updatedSet = { ...set, reps: 6 }
+    const updatedSet = { ...set, reps: 6, completedAt: timestamp }
     const updatedEntry = { ...entry, notes: 'Same workout' }
     await repository.importBackup(makeBackup({ workoutExercises: [updatedEntry], sets: [updatedSet] }), 'merge')
     expect(await repository.listWorkoutExercises(workout.id)).toEqual([updatedEntry])
@@ -611,7 +646,7 @@ describe('WorkoutRepository', () => {
     const set = { id: 'set', workoutExerciseId: entry.id, order: 0, reps: 5, createdAt: timestamp, updatedAt: timestamp }
     await repository.importBackup(makeBackup({ workouts: [{ ...workout, completedAt: timestamp }], workoutExercises: [entry], sets: [set] }), 'replace')
     expect(await repository.getExercise('removed')).toBeUndefined()
-    expect(await repository.getExerciseHistory('removed')).toMatchObject([{ entry, sets: [set] }])
+    expect(await repository.getExerciseHistory('removed')).toMatchObject([{ entry, sets: [{ ...set, completedAt: set.createdAt }] }])
 
     const before = (await repository.exportBackup()).data
     await expect(repository.importBackup(makeBackup({ workoutExercises: [entry] }), 'replace')).rejects.toThrow(/workout.*not found/i)

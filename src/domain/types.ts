@@ -166,7 +166,7 @@ export interface BackupData {
 
 export interface BackupFile {
   app: 'strong-at-home'
-  formatVersion: 1 | 2
+  formatVersion: 1 | 2 | 3
   exportedAt: string
   data: BackupData
 }

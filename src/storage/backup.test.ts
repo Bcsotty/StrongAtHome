@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { BackupFile, SetEntry, Workout } from '../domain/types'
-import { backupFileName, buildWorkoutCsv, parseBackup, previewBackup, serializeBackup } from './backup'
+import { BACKUP_TEXT_LIMITS, backupFileName, buildWorkoutCsv, parseBackup, previewBackup, serializeBackup } from './backup'
 
 const timestamp = '2026-11-29T12:00:00.000Z'
 const timestamps = { createdAt: timestamp, updatedAt: timestamp }
 const workout: Workout = { ...timestamps, id: 'workout', startedAt: timestamp, completedAt: timestamp }
-const set: SetEntry = { ...timestamps, id: 'set', workoutExerciseId: 'entry', order: 0, reps: 8, loadAdjustmentKg: -1 }
+const set: SetEntry = { ...timestamps, id: 'set', workoutExerciseId: 'entry', order: 0, reps: 8, loadAdjustmentKg: -1, completedAt: timestamp }
 const backup: BackupFile = {
-  app: 'strong-at-home', formatVersion: 2, exportedAt: timestamp,
+  app: 'strong-at-home', formatVersion: 3, exportedAt: timestamp,
   data: {
     templateFolders: [],
     exercises: [{ ...timestamps, id: 'exercise', name: 'Pull-up', measurementMode: 'reps-load', archived: false }],
@@ -28,11 +28,26 @@ describe('backup JSON', () => {
     expect(parseBackup(text)).toEqual({ ok: true, backup: JSON.parse(text) })
   })
 
+  it.each([1, 2] as const)('backfills missing completion timestamps from creation in v%s', (formatVersion) => {
+    const legacySet = { ...set, completedAt: undefined }
+    const markedSet = { ...set, id: 'marked', completedAt: '2026-11-29T12:01:00.000Z' }
+    const parsed = parseBackup(JSON.stringify({ ...backup, formatVersion, data: { ...backup.data, sets: [legacySet, markedSet] } }))
+    expect(parsed).toMatchObject({ ok: true, backup: { data: { sets: [{ ...legacySet, completedAt: set.createdAt }, markedSet] } } })
+  })
+
+  it.each([1, 2, 3])('enforces the set timestamp text limit in v%s', (formatVersion) => {
+    const completedAt = timestamp.padEnd(BACKUP_TEXT_LIMITS.timestamp + 1, ' ')
+    const data = { ...backup.data, sets: [{ ...set, completedAt }] }
+    expect(parseBackup(JSON.stringify({ ...backup, formatVersion, data }))).toEqual({
+      ok: false, error: expect.stringMatching(new RegExp(`sets.*completedAt.*at most ${BACKUP_TEXT_LIMITS.timestamp} characters`, 'i')),
+    })
+  })
+
   it.each([
     ['bad JSON', '{oops', /JSON/i],
     ['oversized text', ' '.repeat(20 * 1024 * 1024 + 1), /large|size/i],
     ['wrong app', JSON.stringify({ ...backup, app: 'other' }), /strong-at-home/i],
-    ['unsupported version', JSON.stringify({ ...backup, formatVersion: 3 }), /version/i],
+    ['unsupported version', JSON.stringify({ ...backup, formatVersion: 4 }), /version/i],
     ['version 2 without folders', JSON.stringify({ ...backup, formatVersion: 2, data: { ...backup.data, templateFolders: undefined } }), /templateFolders.*array/i],
   ])('rejects %s', (_label, text, error) => {
     expect(parseBackup(text)).toEqual({ ok: false, error: expect.stringMatching(error) })
@@ -226,7 +241,7 @@ describe('workout CSV', () => {
     expect(csv).toContain(`,'  =marker,${timestamp},${timestamp},'\u00a0\u000b+marker,1,-8,-3,-1,,'\u200b @marker,"'\rplain note"`)
   })
 
-  it('orders rows by workout date, exercise, and set order, excluding the active workout', () => {
+  it('orders logged rows by workout date, exercise, and set order, excluding planned rows and the active workout', () => {
     const older = { ...workout, id: 'older', name: 'Earlier', startedAt: '2026-11-28T12:00:00.000Z' }
     const data = {
       ...backup.data,
@@ -242,6 +257,7 @@ describe('workout CSV', () => {
         { ...set, id: 'first', workoutExerciseId: 'first', loadAdjustmentKg: undefined },
         { ...set, id: 'older-set', workoutExerciseId: 'older-entry', loadAdjustmentKg: 0 },
         { ...set, id: 'active-set', workoutExerciseId: 'active-entry' },
+        { ...set, id: 'planned-set', order: 2, completedAt: undefined },
       ],
     }
     const rows = buildWorkoutCsv(data, 'kg').trimEnd().split('\r\n').slice(1).map((line) => line.split(',').slice(4, 9))

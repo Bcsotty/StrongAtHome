@@ -273,7 +273,7 @@ export class WorkoutRepository {
       tx.done,
     ])
     return {
-      app: 'strong-at-home', formatVersion: 2, exportedAt: nowIso(),
+      app: 'strong-at-home', formatVersion: 3, exportedAt: nowIso(),
       data: { exercises, workouts, workoutExercises, sets, templates, templateFolders, ...(preferences && { preferences }) },
     }
   }
@@ -318,6 +318,9 @@ export class WorkoutRepository {
       for (const set of sets.values()) {
         const entry = entries.get(set.workoutExerciseId)
         if (!entry) throw new Error(`Workout exercise "${set.workoutExerciseId}" not found for set "${set.id}".`)
+        if (set.completedAt === undefined && workouts.get(entry.workoutId)?.completedAt !== undefined) {
+          throw new Error(`Set "${set.id}" in a completed workout must be marked complete.`)
+        }
         assertValid(set, (record) => validateSetEntry(record, entry.measurementModeSnapshot))
       }
 

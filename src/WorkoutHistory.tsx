@@ -13,6 +13,7 @@ import type {
 import { formatLoad } from './domain/units'
 import { formatLoadInput, parseLoadInput } from './domain/loadInput'
 import { DomainValidationError } from './domain/validation'
+import { displayWorkoutName } from './domain/workoutNames'
 import { useConfirm } from './ConfirmDialog'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
@@ -165,7 +166,7 @@ function HistoryList({ repository, onOpenWorkout, onStartWorkout }: {
               <li key={workout.id}>
                 <button className="history-card" type="button" onClick={() => onOpenWorkout(workout.id)}>
                   <span className="history-card-date">{formatHistoryDate(workout.completedAt)}</span>
-                  <span className="history-card-title">{workout.name || 'Workout'}</span>
+                  <span className="history-card-title">{displayWorkoutName(workout)}</span>
                   <span className="history-card-meta">
                     {duration && <span>{duration}</span>}
                     <span>{pluralize(exerciseCount, 'exercise')} · {pluralize(setCount, 'set')}</span>
@@ -296,7 +297,7 @@ function WorkoutDetailView({ repository, workoutId, backLabel: backText, onBack,
 
   const { detail, unit } = state.data
   const { workout } = detail
-  const title = workout.name || 'Workout'
+  const title = displayWorkoutName(workout)
   const duration = formatWorkoutDuration(elapsedSeconds(workout.startedAt, workout.completedAt))
 
   function startEditingDetails() {
@@ -447,7 +448,7 @@ function ExerciseHistoryView({ repository, exerciseId, exerciseName, backLabel: 
             <li className="history-session exercise-card" key={entry.id}>
               <p className="history-card-date">{formatHistoryDate(workout.completedAt)}</p>
               <h3 className="history-exercise-title">
-                <button className="history-exercise-link" type="button" onClick={() => onOpenWorkout(workout.id)}>{workout.name || 'Workout'}</button>
+                <button className="history-exercise-link" type="button" onClick={() => onOpenWorkout(workout.id)}>{displayWorkoutName(workout)}</button>
               </h3>
               {sets.length === 0 ? <p className="history-hint">No sets logged.</p> : (
                 <ol className="history-sets">

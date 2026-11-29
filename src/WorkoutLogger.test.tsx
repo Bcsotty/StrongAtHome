@@ -27,9 +27,9 @@ async function renderLogger() {
   return mountLogger()
 }
 
-async function mountLogger() {
+async function mountLogger(onExit: () => void = () => undefined) {
   const { WorkoutLogger } = await import('./WorkoutLogger')
-  return render(<WorkoutLogger repository={repository} onExit={() => undefined} />)
+  return render(<WorkoutLogger repository={repository} onExit={onExit} />)
 }
 
 // Set inputs are named by their visible label ("Reps", "Duration (sec)", ...); the exercise is
@@ -48,23 +48,33 @@ const findField = async (exercise: string, label: RegExp) => {
   return getField(exercise, label)
 }
 
+// Workouts are started from the Home dashboard, so the logger only ever opens an existing one.
 async function startSession() {
-  const button = await screen.findByRole('button', { name: /start workout/i })
-  await waitFor(() => expect(button).toBeEnabled())
-  fireEvent.click(button)
+  await repository.startOrResumeWorkout()
+  cleanup()
+  await mountLogger()
   await screen.findByRole('heading', { name: /let’s get to it/i })
 }
 
-describe('WorkoutLogger', () => {
-  it('starts a named session, records a load-adjusted set, and can resume after remount', async () => {
-    const { unmount } = await renderLogger()
-    fireEvent.change(await screen.findByLabelText(/workout name/i), { target: { value: 'Monday strength' } })
-    await startSession()
+// Adds an exercise through the "Add exercises" picker, by catalog ID.
+async function addExercise(id: string) {
+  const name = (await repository.listExercises()).find((exercise) => exercise.id === id)!.name
+  fireEvent.click(screen.getByRole('button', { name: 'Add exercises' }))
+  const picker = await screen.findByRole('dialog', { name: 'Add exercises' })
+  fireEvent.click(await within(picker).findByRole('checkbox', { name }))
+  fireEvent.click(within(picker).getByRole('button', { name: /^Add \(1\)$/ }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add exercises' })).toBeNull())
+}
 
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), {
-      target: { value: 'starter-barbell-bench-press' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+describe('WorkoutLogger', () => {
+  it('records a load-adjusted set, keeps an edited workout name, and can resume after remount', async () => {
+    await renderLogger()
+    await startSession()
+    fireEvent.change(screen.getByLabelText(/workout name/i), { target: { value: 'Monday strength' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    await waitFor(async () => expect((await repository.listWorkouts())[0].name).toBe('Monday strength'))
+
+    await addExercise('starter-barbell-bench-press')
     const reps = await findField('Barbell bench press', fieldLabels.reps)
     fireEvent.change(reps, { target: { value: '8' } })
     fireEvent.change(getField('Barbell bench press', fieldLabels.load), { target: { value: '45' } })
@@ -76,7 +86,7 @@ describe('WorkoutLogger', () => {
     expect(savedWorkout.name).toBe('Monday strength')
     expect(await repository.listSets((await repository.listWorkoutExercises(savedWorkout.id))[0].id)).toHaveLength(1)
 
-    unmount()
+    cleanup()
     await mountLogger()
     expect(await screen.findByText('In progress')).toBeTruthy()
     expect(await screen.findByRole('heading', { name: /let’s get to it/i })).toBeTruthy()
@@ -105,10 +115,7 @@ describe('WorkoutLogger', () => {
   it('shows actionable validation and does not store an incomplete set', async () => {
     await renderLogger()
     await startSession()
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), {
-      target: { value: 'starter-bodyweight-squat' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    await addExercise('starter-bodyweight-squat')
     await findField('Bodyweight squat', fieldLabels.reps)
     fireEvent.click(screen.getByRole('button', { name: /add set 1/i }))
 
@@ -121,9 +128,7 @@ describe('WorkoutLogger', () => {
   it('adds repeated sets in one exercise section instead of adding duplicate exercise sections', async () => {
     await renderLogger()
     await startSession()
-    const selector = screen.getByRole('combobox', { name: /choose an exercise/i })
-    fireEvent.change(selector, { target: { value: 'starter-bodyweight-squat' } })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    await addExercise('starter-bodyweight-squat')
 
     const reps = await findField('Bodyweight squat', fieldLabels.reps)
     fireEvent.change(reps, { target: { value: '12' } })
@@ -134,7 +139,6 @@ describe('WorkoutLogger', () => {
       expect(await repository.listSets(section.id)).toHaveLength(1)
     })
 
-    expect(screen.queryByRole('option', { name: /bodyweight squat/i })).toBeNull()
     expect(screen.getByRole('button', { name: /add set 2/i })).toBeTruthy()
     fireEvent.change(getField('Bodyweight squat', fieldLabels.reps), { target: { value: '10' } })
     fireEvent.click(screen.getByRole('button', { name: /add set 2/i }))
@@ -156,8 +160,7 @@ describe('WorkoutLogger', () => {
     vi.spyOn(repository, 'getRecentSetForExercise').mockImplementation(async (id) => { await historyGate; return recent(id) })
     vi.spyOn(repository, 'getExercisePersonalBests').mockImplementation(async (id) => { await historyGate; return bests(id) })
 
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), { target: { value: 'starter-bodyweight-squat' } })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    await addExercise('starter-bodyweight-squat')
     const reps = await findField('Bodyweight squat', fieldLabels.reps)
     await waitFor(() => expect(screen.getByRole('button', { name: /add set 1/i })).toBeEnabled())
     fireEvent.change(reps, { target: { value: '12' } })
@@ -210,11 +213,9 @@ describe('WorkoutLogger', () => {
         ],
       }],
     })
+    await repository.startWorkoutFromTemplate('template-planks')
     cleanup()
     await mountLogger()
-
-    fireEvent.change(await screen.findByRole('combobox', { name: /choose workout template/i }), { target: { value: 'template-planks' } })
-    fireEvent.click(screen.getByRole('button', { name: /start from template/i }))
 
     expect(await findField('Plank', fieldLabels.seconds)).toHaveProperty('value', '45')
     expect(await screen.findByText(/template targets: 2 sets/i)).toBeTruthy()
@@ -226,8 +227,7 @@ describe('WorkoutLogger', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => fakeNow)
     await renderLogger()
     await startSession()
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), { target: { value: 'starter-plank' } })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    await addExercise('starter-plank')
     const duration = await findField('Plank', fieldLabels.seconds)
 
     fireEvent.click(screen.getByRole('button', { name: /start stopwatch/i }))
@@ -269,8 +269,7 @@ describe('WorkoutLogger', () => {
     await repository.completeWorkout(previousWorkout.id)
 
     await startSession()
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), { target: { value: bench.id } })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    await addExercise(bench.id)
 
     const reps = await findField('Barbell bench press', fieldLabels.reps) as HTMLInputElement
     expect(reps.value).toBe('')
@@ -303,11 +302,9 @@ describe('WorkoutLogger', () => {
         ],
       }],
     })
+    await repository.startWorkoutFromTemplate('template-planks')
     cleanup()
     await mountLogger()
-
-    fireEvent.change(await screen.findByRole('combobox', { name: /choose workout template/i }), { target: { value: 'template-planks' } })
-    fireEvent.click(screen.getByRole('button', { name: /start from template/i }))
 
     expect(await findField('Plank', fieldLabels.seconds)).toHaveProperty('value', '45')
     expect(await screen.findByText(/template targets: 2 sets/i)).toBeTruthy()
@@ -317,8 +314,7 @@ describe('WorkoutLogger', () => {
   it('captures time with the stopwatch and runs rest defaults with per-set overrides', async () => {
     await renderLogger()
     await startSession()
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), { target: { value: 'starter-plank' } })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    await addExercise('starter-plank')
     const duration = await findField('Plank', fieldLabels.seconds)
 
     let fakeNow = 10_000
@@ -356,10 +352,7 @@ describe('WorkoutLogger', () => {
   it('requires a set for every included exercise before completion', async () => {
     await renderLogger()
     await startSession()
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), {
-      target: { value: 'starter-bodyweight-squat' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    await addExercise('starter-bodyweight-squat')
     await findField('Bodyweight squat', fieldLabels.reps)
     fireEvent.click(await screen.findByRole('button', { name: /finish workout/i }))
 
@@ -371,10 +364,7 @@ describe('WorkoutLogger', () => {
   it('finishes a workout after its set is explicitly saved', async () => {
     await renderLogger()
     await startSession()
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), {
-      target: { value: 'starter-bodyweight-squat' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
+    await addExercise('starter-bodyweight-squat')
     fireEvent.change(await findField('Bodyweight squat', fieldLabels.reps), { target: { value: '10' } })
     fireEvent.click(screen.getByRole('button', { name: /add set 1/i }))
     const workoutId = (await repository.listWorkouts())[0].id
@@ -387,10 +377,6 @@ describe('WorkoutLogger', () => {
     expect(await screen.findByText('Completed')).toBeTruthy()
   })
 
-  async function addExercise(id: string) {
-    fireEvent.change(screen.getByRole('combobox', { name: /choose an exercise/i }), { target: { value: id } })
-    fireEvent.click(screen.getByRole('button', { name: /add exercise section/i }))
-  }
 
   async function logSquatSet(reps: string) {
     fireEvent.change(await findField('Bodyweight squat', fieldLabels.reps), { target: { value: reps } })
@@ -499,29 +485,82 @@ describe('WorkoutLogger', () => {
     expect(await repository.listTemplates()).toHaveLength(1)
   })
 
-  it('lists saved templates as a labelled list and deletes one after confirmation', async () => {
-    await renderLogger()
-    await waitFor(async () => expect((await repository.listExercises()).length).toBeGreaterThan(0))
-    const plank = (await repository.listExercises()).find(({ id }) => id === 'starter-plank')!
-    const stamp = new Date().toISOString()
-    await repository.saveTemplate({
-      id: 'template-planks', name: 'Core routine', createdAt: stamp, updatedAt: stamp,
-      exercises: [{ id: 'template-exercise-plank', exerciseId: plank.id, order: 0, exerciseNameSnapshot: plank.name, measurementModeSnapshot: 'time', targetSets: [{ durationSeconds: 45 }] }],
+  describe('exercise picker (UAT-5)', () => {
+    it('replaces the exercise dropdown and "Add exercise section" with one "Add exercises" button', async () => {
+      await renderLogger()
+      await startSession()
+
+      expect(screen.getByRole('button', { name: 'Add exercises' })).toBeEnabled()
+      expect(screen.queryByRole('combobox', { name: /choose an exercise/i })).toBeNull()
+      expect(screen.queryByRole('button', { name: /add exercise section/i })).toBeNull()
     })
-    cleanup()
-    await mountLogger()
 
-    const list = await screen.findByRole('list', { name: 'Saved templates' })
-    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+    it('adds every selected exercise in selection order and reports how many', async () => {
+      await renderLogger()
+      await startSession()
 
-    fireEvent.click(within(list).getByRole('button', { name: 'Delete template Core routine' }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: /delete the .core routine. template/i })).getByRole('button', { name: 'Cancel' }))
-    expect(await repository.listTemplates()).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Add exercises' }))
+      const picker = await screen.findByRole('dialog', { name: 'Add exercises' })
+      fireEvent.click(await within(picker).findByRole('checkbox', { name: 'Plank' }))
+      fireEvent.click(within(picker).getByRole('checkbox', { name: 'Barbell bench press' }))
+      fireEvent.click(within(picker).getByRole('button', { name: 'Add (2)' }))
 
-    fireEvent.click(within(list).getByRole('button', { name: 'Delete template Core routine' }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: /delete the .core routine. template/i })).getByRole('button', { name: 'Delete template' }))
-    await waitFor(async () => expect(await repository.listTemplates()).toHaveLength(0))
-    await waitFor(() => expect(screen.queryByRole('list', { name: 'Saved templates' })).toBeNull())
+      await screen.findByRole('group', { name: 'Plank — new set' })
+      expect(screen.getByRole('group', { name: 'Barbell bench press — new set' })).toBeTruthy()
+      expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Plank', 'Barbell bench press'])
+      expect(screen.getByRole('status')).toHaveTextContent('2 exercises added.')
+      const entries = await repository.listWorkoutExercises((await repository.getActiveWorkout())!.id)
+      expect(entries.map((entry) => [entry.exerciseNameSnapshot, entry.order])).toEqual([['Plank', 0], ['Barbell bench press', 1]])
+    })
+
+    it('shows exercises already in the workout as disabled "Added"', async () => {
+      await renderLogger()
+      await startSession()
+      await addExercise('starter-plank')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add exercises' }))
+      const picker = await screen.findByRole('dialog', { name: 'Add exercises' })
+
+      expect(await within(picker).findByRole('checkbox', { name: 'Plank' })).toBeDisabled()
+      expect(within(picker).getAllByText('Added').length).toBeGreaterThan(0)
+      expect(within(picker).getByRole('checkbox', { name: 'Barbell bench press' })).toBeEnabled()
+    })
+
+    it('adds nothing when the picker is closed without choosing', async () => {
+      await renderLogger()
+      await startSession()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add exercises' }))
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Add exercises' })).getByRole('button', { name: 'Close' }))
+
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Add exercises' })).toHaveFocus()
+      expect(await repository.listWorkoutExercises((await repository.getActiveWorkout())!.id)).toEqual([])
+    })
+  })
+
+  describe('starting and naming (UAT-3)', () => {
+    it('sends the user back Home instead of showing a start screen when no workout is active', async () => {
+      await renderLogger()
+      const onExit = vi.fn()
+      cleanup()
+      await mountLogger(onExit)
+
+      await waitFor(() => expect(onExit).toHaveBeenCalledTimes(1))
+      expect(screen.queryByLabelText(/workout name/i)).toBeNull()
+      expect(screen.queryByRole('button', { name: /^start workout$/i })).toBeNull()
+      expect(await repository.listWorkouts()).toEqual([])
+    })
+
+    it('shows the auto-generated name in the editable workout name field', async () => {
+      await renderLogger()
+      const workout = await repository.startOrResumeWorkout(undefined, new Date(2026, 10, 29, 6, 30))
+      cleanup()
+      await mountLogger()
+
+      expect(await screen.findByLabelText(/workout name/i)).toHaveValue('Early morning workout')
+      expect(workout.name).toBe('Early morning workout')
+    })
   })
 
   describe('in pounds', () => {
@@ -575,10 +614,9 @@ describe('WorkoutLogger', () => {
           measurementModeSnapshot: 'reps-load', targetSets: [{ reps: 5, loadAdjustmentKg: 20 }, { reps: 5, loadAdjustmentKg: 20 }],
         }],
       })
+      await repository.startWorkoutFromTemplate('template-bench')
       await mountLogger()
 
-      fireEvent.change(await screen.findByRole('combobox', { name: /choose workout template/i }), { target: { value: 'template-bench' } })
-      fireEvent.click(screen.getByRole('button', { name: /start from template/i }))
       expect(await findField('Barbell bench press', fieldLabels.load)).toHaveValue(44.09)
 
       fireEvent.click(screen.getByRole('button', { name: /add set 1/i }))

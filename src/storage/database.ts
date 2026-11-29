@@ -1,0 +1,84 @@
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import type { AppPreferences, Exercise, SetEntry, Workout, WorkoutExercise, WorkoutTemplate } from '../domain/types'
+
+export const DATABASE_NAME = 'strong-at-home'
+export const DATABASE_VERSION = 3
+
+interface StrongAtHomeDatabase extends DBSchema {
+  exercises: {
+    key: string
+    value: Exercise
+    indexes: { 'by-name': string; 'by-archived': number }
+  }
+  workouts: {
+    key: string
+    value: Workout
+    indexes: { 'by-started-at': string }
+  }
+  workoutExercises: {
+    key: string
+    value: WorkoutExercise
+    indexes: { 'by-workout': string; 'by-exercise': string }
+  }
+  sets: {
+    key: string
+    value: SetEntry
+    indexes: { 'by-workout-exercise': string }
+  }
+  preferences: {
+    key: string
+    value: AppPreferences
+  }
+  templates: {
+    key: string
+    value: WorkoutTemplate
+    indexes: { 'by-name': string }
+  }
+}
+
+const openDatabases = new Map<string, Promise<IDBPDatabase<StrongAtHomeDatabase>>>()
+
+export function openWorkoutDatabase(name = DATABASE_NAME): Promise<IDBPDatabase<StrongAtHomeDatabase>> {
+  const existing = openDatabases.get(name)
+  if (existing) return existing
+
+  const opening = openDB<StrongAtHomeDatabase>(name, DATABASE_VERSION, {
+    upgrade(db, oldVersion) {
+      // Add new stores/indexes in a new `oldVersion < N` block for each schema migration.
+      if (oldVersion < 1) {
+        const exercises = db.createObjectStore('exercises', { keyPath: 'id' })
+        exercises.createIndex('by-name', 'name')
+        exercises.createIndex('by-archived', 'archived')
+
+        const workouts = db.createObjectStore('workouts', { keyPath: 'id' })
+        workouts.createIndex('by-started-at', 'startedAt')
+
+        const workoutExercises = db.createObjectStore('workoutExercises', { keyPath: 'id' })
+        workoutExercises.createIndex('by-workout', 'workoutId')
+        workoutExercises.createIndex('by-exercise', 'exerciseId')
+
+        const sets = db.createObjectStore('sets', { keyPath: 'id' })
+        sets.createIndex('by-workout-exercise', 'workoutExerciseId')
+
+        db.createObjectStore('preferences', { keyPath: 'id' })
+      }
+
+      if (oldVersion < 3) {
+        const templates = db.createObjectStore('templates', { keyPath: 'id' })
+        templates.createIndex('by-name', 'name')
+      }
+    },
+  })
+  openDatabases.set(name, opening)
+  opening.catch(() => openDatabases.delete(name))
+  return opening
+}
+
+/** Intended for isolated tests; production code should keep the shared connection open. */
+export async function closeWorkoutDatabase(name = DATABASE_NAME): Promise<void> {
+  const opening = openDatabases.get(name)
+  if (!opening) return
+  openDatabases.delete(name)
+  const db = await opening
+  db.close()
+}

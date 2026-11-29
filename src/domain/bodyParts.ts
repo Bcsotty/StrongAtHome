@@ -1,0 +1,26 @@
+export const bodyPartCategories = [
+  'Abductors',
+  'Abs',
+  'Adductors',
+  'Biceps',
+  'Calves',
+  'Chest',
+  'Forearms',
+  'Glutes',
+  'Hamstrings',
+  'Hip Flexors',
+  'IT Band',
+  'Lats',
+  'Lower Back',
+  'Upper Back',
+  'Neck',
+  'Obliques',
+  'Palmar Fascia',
+  'Plantar Fascia',
+  'Quads',
+  'Shoulders',
+  'Traps',
+  'Triceps',
+] as const
+
+export type BodyPartCategory = typeof bodyPartCategories[number]

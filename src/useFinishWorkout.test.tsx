@@ -36,7 +36,7 @@ afterEach(async () => {
 })
 
 function setup(answer = true) {
-  const confirm = vi.fn((_options: ConfirmOptions) => Promise.resolve(answer))
+  const confirm = vi.fn<(options: ConfirmOptions) => Promise<boolean>>(() => Promise.resolve(answer))
   const { result } = renderHook(() => useFinishWorkout({ repository, confirm }))
   return { confirm, finish: result.current.finish, cancelWorkout: result.current.cancelWorkout }
 }

@@ -3,7 +3,7 @@ import { formatLoadInput, parseLoadInput } from './domain/loadInput'
 import {
   MAX_DURATION_SECONDS, MAX_LOAD_ADJUSTMENT_KG, MAX_REPS, MAX_REST_SECONDS, MAX_TEMPLATE_NAME_LENGTH,
 } from './domain/validation'
-import { usesLoad, usesReps, usesTime } from './templateFormat'
+import { usesLoad, usesReps, usesTime } from './measurement'
 
 /** Text-field state for the template editor. Numbers stay strings until `buildTemplateInput`. */
 export interface SetDraft {

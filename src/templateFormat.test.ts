@@ -1,33 +1,50 @@
 import { describe, expect, it } from 'vitest'
-import type { WorkoutTemplate } from './domain/types'
-import { measurementModeLabel, templateExerciseSummary } from './templateFormat'
+import type { TemplateFolder, TemplateSummary, WorkoutTemplate } from './domain/types'
+import { groupTemplates, templateExerciseSummary } from './templateFormat'
 
-const template = (names: string[]): WorkoutTemplate => ({
-  id: 't1',
-  name: 'Push',
+const stamp = '2026-01-01T00:00:00.000Z'
+
+const template = (id: string, names: string[], folderId?: string): WorkoutTemplate => ({
+  id,
+  name: id,
+  ...(folderId && { folderId }),
   exercises: names.map((name, order) => ({
-    id: `e${order}`, exerciseId: `x${order}`, order, exerciseNameSnapshot: name,
+    id: `${id}-e${order}`, exerciseId: `x${order}`, order, exerciseNameSnapshot: name,
     measurementModeSnapshot: 'reps', targetSets: [{ reps: 8 }],
   })),
-  createdAt: '2026-01-01T00:00:00.000Z',
-  updatedAt: '2026-01-01T00:00:00.000Z',
+  createdAt: stamp,
+  updatedAt: stamp,
 })
+
+const folder = (id: string, order: number): TemplateFolder => ({ id, name: id, order, createdAt: stamp, updatedAt: stamp })
+const summary = (value: WorkoutTemplate): TemplateSummary => ({ template: value })
 
 describe('templateExerciseSummary', () => {
   it('joins the exercise name snapshots in order', () => {
-    expect(templateExerciseSummary(template(['Bench press', 'Plank']))).toBe('Bench press, Plank')
+    expect(templateExerciseSummary(template('t', ['Bench press', 'Plank']))).toBe('Bench press, Plank')
   })
 
   it('is empty for a template with no exercises', () => {
-    expect(templateExerciseSummary(template([]))).toBe('')
+    expect(templateExerciseSummary(template('t', []))).toBe('')
   })
 })
 
-describe('measurementModeLabel', () => {
-  it('describes every measurement mode', () => {
-    expect(measurementModeLabel('reps')).toBe('Reps')
-    expect(measurementModeLabel('time')).toBe('Time')
-    expect(measurementModeLabel('reps-load')).toBe('Reps + load')
-    expect(measurementModeLabel('time-load')).toBe('Time + load')
+describe('groupTemplates', () => {
+  it('puts templates in their folder and the rest in unfiled, keeping folder and template order', () => {
+    const groups = groupTemplates(
+      [summary(template('a', [], 'f2')), summary(template('b', [])), summary(template('c', [], 'f1')), summary(template('d', [], 'f2'))],
+      [folder('f1', 0), folder('f2', 1), folder('empty', 2)],
+    )
+
+    expect(groups.folders.map(({ folder: { id }, items }) => [id, items.map((item) => item.template.id)])).toEqual([
+      ['f1', ['c']], ['f2', ['a', 'd']], ['empty', []],
+    ])
+    expect(groups.unfiled.map((item) => item.template.id)).toEqual(['b'])
+  })
+
+  it('treats a template whose folder no longer exists as unfiled', () => {
+    const groups = groupTemplates([summary(template('a', [], 'gone'))], [])
+
+    expect(groups.unfiled.map((item) => item.template.id)).toEqual(['a'])
   })
 })

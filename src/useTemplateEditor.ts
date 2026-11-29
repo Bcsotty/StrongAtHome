@@ -19,6 +19,7 @@ export function useTemplateEditor(repository: WorkoutRepository, templateId: str
     let active = true
     void (async () => {
       try {
+        await repository.ensureStarterExercises() // So the exercise picker is not empty on a fresh install.
         const [preferences, folderList, template] = await Promise.all([
           repository.getPreferences(),
           repository.listTemplateFolders(),

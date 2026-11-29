@@ -4,7 +4,7 @@ import type { LoadUnit, WorkoutTemplate } from './domain/types'
 import { ExercisePicker } from './ExercisePicker'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 import type { ExerciseDraft, TemplateDraftAction } from './templateDraft'
-import { measurementModeLabel, usesLoad, usesReps, usesTime } from './templateFormat'
+import { measurementModeLabel, usesLoad, usesReps, usesTime } from './measurement'
 import { useTemplateEditor } from './useTemplateEditor'
 
 function ExerciseEditor({ exercise, index, count, unit, dispatch }: {

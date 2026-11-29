@@ -3,6 +3,7 @@ import { nowIso } from './domain/ids'
 import type { Exercise, ExercisePersonalBests, LoadUnit, MeasurementMode, SetEntry, Workout, WorkoutExercise, WorkoutTemplate } from './domain/types'
 import { fromKilograms, toKilograms, formatLoad } from './domain/units'
 import { stopwatchStorageKey } from './domain/timers'
+import { MAX_DEFAULT_REST_SECONDS } from './domain/validation'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
 interface SetForm {
@@ -45,6 +46,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
   const [selectedTemplateId, setSelectedTemplateId] = useState('')
   const [unit, setUnit] = useState<LoadUnit>('kg')
   const [defaultRestSeconds, setDefaultRestSeconds] = useState(90)
+  const [defaultRestDraft, setDefaultRestDraft] = useState<string>()
   const [newWorkoutName, setNewWorkoutName] = useState('')
   const [selectedExerciseId, setSelectedExerciseId] = useState('')
   const [setForms, setSetForms] = useState<Record<string, SetForm>>({})
@@ -360,8 +362,9 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
 
   async function saveRestDefault(value: string) {
     const parsed = Number(value)
-    if (!Number.isInteger(parsed) || parsed < 0) {
-      setError('Default rest must be a non-negative whole number of seconds.')
+    if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > MAX_DEFAULT_REST_SECONDS) {
+      setDefaultRestDraft(undefined)
+      setError(`Default rest must be a whole number of seconds from 0 to ${MAX_DEFAULT_REST_SECONDS}.`)
       return
     }
     try {
@@ -370,6 +373,8 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
       setError('Default rest saved.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save the rest default.')
+    } finally {
+      setDefaultRestDraft((draft) => draft === value ? undefined : draft)
     }
   }
 
@@ -547,7 +552,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
         </label>
         {!finished && <div className="rest-default-control">
           <label className="form-label">Default rest between sets <span className="optional-label">seconds</span>
-            <input aria-label="Default rest seconds" type="number" min="0" step="1" value={defaultRestSeconds} onChange={(event) => setDefaultRestSeconds(Number(event.target.value))} onBlur={(event) => void saveRestDefault(event.target.value)} />
+            <input aria-label="Default rest seconds" type="number" min="0" max={MAX_DEFAULT_REST_SECONDS} step="1" value={defaultRestDraft ?? defaultRestSeconds} onChange={(event) => setDefaultRestDraft(event.target.value)} onBlur={(event) => void saveRestDefault(event.target.value)} />
           </label>
           <p>Leave a set’s override blank to use this default.</p>
         </div>}

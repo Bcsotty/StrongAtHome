@@ -21,6 +21,7 @@ export class DomainValidationError extends Error {
 export const MAX_REPS = 10_000
 export const MAX_DURATION_SECONDS = 86_400
 export const MAX_REST_SECONDS = 86_400
+export const MAX_DEFAULT_REST_SECONDS = 3_600
 export const MAX_ORDER = 100_000
 export const MAX_LOAD_ADJUSTMENT_KG = 2_000
 

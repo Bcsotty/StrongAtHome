@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import './settings.css'
 import { downloadTextFile } from './download'
 import type { BackupFile, BackupPreview, ImportMode, LoadUnit, ThemePreference } from './domain/types'
+import { MAX_DEFAULT_REST_SECONDS } from './domain/validation'
 import { backupFileName, buildWorkoutCsv, parseBackup, previewBackup, serializeBackup } from './storage/backup'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
@@ -15,7 +16,6 @@ export interface SettingsPanelProps {
 const lastExportKey = 'strong-at-home-last-export'
 const maxImportBytes = 20 * 1024 * 1024
 const reminderAfterMs = 7 * 24 * 60 * 60 * 1000
-const maxRestSeconds = 3600
 
 type PendingImport = { backup: BackupFile; preview: BackupPreview; fileName: string }
 type PersistState = 'unknown' | 'granted' | 'denied'
@@ -57,7 +57,7 @@ function parseRestSeconds(value: string): number | undefined {
   const trimmed = value.trim()
   if (!/^\d+$/.test(trimmed)) return undefined
   const seconds = Number(trimmed)
-  return seconds <= maxRestSeconds ? seconds : undefined
+  return seconds <= MAX_DEFAULT_REST_SECONDS ? seconds : undefined
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -148,7 +148,7 @@ export function SettingsPanel({ repository = workoutRepository, theme, onThemeCh
     setRestSaved('')
     const seconds = parseRestSeconds(restInput)
     if (seconds === undefined) {
-      setRestError(`Enter a whole number of seconds from 0 to ${maxRestSeconds}.`)
+      setRestError(`Enter a whole number of seconds from 0 to ${MAX_DEFAULT_REST_SECONDS}.`)
       return
     }
     setRestError('')

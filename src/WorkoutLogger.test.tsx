@@ -68,6 +68,24 @@ describe('WorkoutLogger', () => {
     expect(await repository.listWorkouts()).toHaveLength(1)
   })
 
+  it('rejects an oversized default rest and restores the last saved value', async () => {
+    await renderLogger()
+    await startSession()
+    const input = screen.getByRole('spinbutton', { name: 'Default rest seconds' })
+    fireEvent.change(input, { target: { value: '75' } })
+    fireEvent.blur(input)
+    expect(await screen.findByText('Default rest saved.')).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: '90000' } })
+    expect(input).toHaveValue(90_000)
+    fireEvent.blur(input)
+
+    expect(screen.getByRole('status')).toHaveTextContent('Default rest must be a whole number of seconds from 0 to 3600.')
+    expect((await repository.getPreferences()).defaultRestSeconds).toBe(75)
+    expect(input).toHaveValue(75)
+    expect(input).toHaveAttribute('max', '3600')
+  })
+
   it('shows actionable validation and does not store an incomplete set', async () => {
     await renderLogger()
     await startSession()

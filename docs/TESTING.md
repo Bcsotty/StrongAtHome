@@ -4,17 +4,23 @@ Read this guide before writing or updating tests in **Strong at Home** (React 19
 
 ## 1. Commands
 
-Vitest (`v5`) runs in a `jsdom` environment with `@testing-library/jest-dom/vitest` registered in `src/test-setup.ts` (`vite.config.ts:47-50`).
+Vitest (`v5`) runs unit and component tests in a `jsdom` environment with `@testing-library/jest-dom/vitest` registered in `src/test-setup.ts` (`vite.config.ts:51-54`). Playwright (`@playwright/test`) runs end-to-end specs in `e2e/*.e2e.ts` (`playwright.config.ts:9-35`).
 
 ```powershell
 # Full unit + component suite (vitest run)
 npm test
 
-# Single test file
+# Single unit/component test file
 npm test -- src/WorkoutLogger.test.tsx
 
-# Single test by name substring / regex
+# Single Vitest test by name substring / regex
 npm test -- -t "announces a skipped rest"
+
+# Full Playwright end-to-end suite (builds dist/ + serves vite preview on port 4175)
+npm run test:e2e
+
+# Single Playwright spec or project (iphone | desktop)
+npx playwright test e2e/workout-flow.e2e.ts --project=iphone
 
 # Lint, typecheck, and production PWA build
 npm run lint
@@ -22,7 +28,12 @@ npx tsc -b
 npm run build
 ```
 
-Verified output on `master` (`91c22af`):
+**How `npm run test:e2e` runs (`playwright.config.ts:7-35`):**
+- `webServer` builds the production PWA and serves it with `npm run build && npx vite preview --port 4175 --strictPort` at `http://localhost:4175/` (`reuseExistingServer: !process.env.CI`, `timeout: 120_000`).
+- Runs `e2e/**/*.e2e.ts` with `fullyParallel: true` across two projects: `iphone` (`devices['iPhone 13']` on Chromium) and `desktop` (`devices['Desktop Chrome']`).
+- Locally (`process.env.CI` unset), `channel` is `'msedge'`, so Playwright uses the system Microsoft Edge without a separate browser download. In CI (`.github/workflows/ci.yml:19-26`), `channel` is `undefined` (`retries: 1`, `github` + `html` reporters) and the workflow runs `npx playwright install --with-deps chromium` before `npm run test:e2e`, uploading `playwright-report/` as an artifact.
+
+Verified output (`b00a8be`):
 
 ```text
 > strongathome@0.0.0 test
@@ -31,15 +42,20 @@ Verified output on `master` (`91c22af`):
  RUN  v5.0.5
  Test Files  16 passed (16)
       Tests  230 passed (230)
-```
 
-**Playwright e2e status:** End-to-end tests are planned but not yet merged. `@playwright/test` (`^1.65.1`) is installed in `devDependencies` (`package.json:15`), but there are no spec files, `playwright.config.*`, or `test:e2e` script on `master`.
+> strongathome@0.0.0 test:e2e
+> playwright test
+
+Running 16 tests using 16 workers
+  1 skipped
+  15 passed (15.2s)
+```
 
 ## 2. Layout and Naming
 
-Unit and component tests live alongside their sources as `src/**/*.test.ts` and `src/**/*.test.tsx`. Shared setup lives in `src/test-setup.ts`.
+Unit and component tests live alongside their sources as `src/**/*.test.ts` and `src/**/*.test.tsx` (shared setup in `src/test-setup.ts`). End-to-end specs live in `e2e/*.e2e.ts` with shared drivers in `e2e/helpers.ts`.
 
-> **Future Playwright specs:** Name end-to-end files `e2e/*.e2e.ts` (not `*.test.ts` or `*.spec.ts`). `vite.config.ts` uses Vitest's default `include` glob (`**/*.{test,spec}.*`), so `e2e/*.e2e.ts` prevents `npm test` from collecting Playwright files.
+> **Playwright spec naming:** Always name end-to-end files `e2e/*.e2e.ts` (never `*.test.ts` or `*.spec.ts`; UAT specs use `e2e/uat-*.e2e.ts` per [`docs/UAT.md`](UAT.md)). `playwright.config.ts` matches `**/*.e2e.ts` under `e2e/`, while `vite.config.ts` uses Vitest's default `include` glob (`**/*.{test,spec}.*`), keeping `npm test` from collecting Playwright files.
 
 | Test file | Coverage |
 | --- | --- |
@@ -59,6 +75,24 @@ Unit and component tests live alongside their sources as `src/**/*.test.ts` and 
 | `src/domain/stats.test.ts` | `calculateHomeStats` 7-day count, local-calendar day streak, and empty history |
 | `src/domain/starterExercises.test.ts` | Starter catalog coverage across `Dumbell`, `Barbell`, `Bodyweight` and all measurement modes |
 | `src/domain/ids.test.ts` | `createId()` with native `crypto.randomUUID` and fallback UUID generation on insecure HTTP origins |
+
+### Playwright E2E Suite and `e2e/helpers.ts` Pattern
+
+| E2E file | Coverage |
+| --- | --- |
+| `e2e/helpers.ts` | Shared navigation, workout-start, exercise-add, set-logging, finish, fresh-context, and download helpers |
+| `e2e/workout-flow.e2e.ts` | Start workout, log weighted/assisted reps & timed sets, mid-workout reload resume, Home stats & History isolation |
+| `e2e/backup-roundtrip.e2e.ts` | JSON & CSV download (`UTF-8` BOM + ASCII `-` loads) and full `Replace all` restore into a fresh browser context |
+| `e2e/offline.e2e.ts` | Service worker registration/control, offline reload of app shell, and offline mid-workout persistence |
+| `e2e/settings-theme.e2e.ts` | Dark/light radio toggle, `html[data-theme]`, dual `meta[name="theme-color"]` sync, and reload persistence |
+| `e2e/accessibility-smoke.e2e.ts` | ≥ 44×44 CSS px bottom-nav touch targets (`iphone` project) and `ConfirmDialog` initial focus, `Tab`/`Shift+Tab` trap, `Escape` cancel, and focus return |
+
+**Helper pattern (`e2e/helpers.ts:1-109`):**
+- **Keep start-workout and add-exercise flows behind helpers:** Every interaction with starting a session (`startEmptyWorkout`) and adding exercises (`addExercise`) lives in `e2e/helpers.ts` rather than inline in spec files (`lines 3-6, 26-39`). When UI flows change (such as the Phase 7 Home dashboard, auto-naming, and modal exercise picker), update `e2e/helpers.ts` in one place so feature-unrelated specs stay stable; only specs directly testing a specific UI surface should assert on its internal controls.
+- **Reusable step & locator helpers (`lines 10-91`):** Prefer `benchPress` / `plank` starter constants, `navButton` / `openNav` / `goHome`, `setEntryGroup` / `loggedSets`, `logRepsSet` / `logTimedSet` (which wait for `expectedCount`), `finishWorkout` (scopes the confirm button inside `page.getByRole('dialog')`), `completeBenchWorkout`, and `openFirstHistoryWorkout`.
+- **Fresh-device & download helpers (`lines 94-109`):**
+  - Use `browser.newContext(contextOptionsFor(testInfo))` when simulating a second empty device so viewport, user agent, touch, and `baseURL` match the active project (`iphone` or `desktop`).
+  - Stub `navigator.canShare` to `() => false` with `page.addInitScript(...)` before triggering exports on mobile projects so `downloadTextFile` uses the `<a download>` path instead of the native share sheet (`e2e/backup-roundtrip.e2e.ts:12-14`), and read CSV text with `readDownloadText(download)` (`ignoreBOM: true` preserves `0xfeff`).
 
 ## 3. IndexedDB Isolation
 

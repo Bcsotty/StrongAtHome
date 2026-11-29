@@ -1,6 +1,6 @@
 # Strong at Home
 
-An iPhone-first, local-first workout log. The responsive app, exercise catalog, IndexedDB foundation, workout templates, stopwatch/rest timers, workout logging, light/dark themes, workout history, settings, JSON/CSV backup, browser accessibility pass, and GitHub Pages deployment workflow are implemented. Remaining work is verifying the first live deployment, Playwright e2e specs, and real-device iPhone/VoiceOver verification; see [PLAN.md](PLAN.md#status-and-next-steps-updated-2026-11-29).
+An iPhone-first, local-first workout log. The responsive app, exercise catalog, IndexedDB foundation, workout templates, stopwatch/rest timers, workout logging, light/dark themes, workout history, settings, JSON/CSV backup, browser accessibility pass, Playwright e2e suite, and GitHub Pages deployment workflow are implemented. Initial iPhone testing of the live deployment surfaced five UAT items tracked in [docs/UAT.md](docs/UAT.md); remaining work is implementing Phase 7 UAT feedback and completing full iPhone/VoiceOver verification; see [PLAN.md](PLAN.md#status-and-next-steps-updated-2026-11-29).
 
 ## Technology
 
@@ -33,7 +33,7 @@ An iPhone-first, local-first workout log. The responsive app, exercise catalog, 
 1. Install Node.js LTS (npm is included).
 2. Run `npm install` once.
 3. Run `npm run dev` and open the local address printed by Vite.
-4. Check changes with `npm run lint`, `npm test`, and `npm run build`. See [docs/TESTING.md](docs/TESTING.md) for test conventions, IndexedDB isolation, and accessible locators.
+4. Check changes with `npm run lint`, `npm test`, `npm run build`, and `npm run test:e2e`. `npm run test:e2e` builds the production bundle, starts `vite preview` on port `4175`, and runs `e2e/*.e2e.ts` across `iphone` and `desktop` Playwright projects (using Microsoft Edge via `channel: 'msedge'` locally, while `.github/workflows/ci.yml` installs Chromium in CI; shared UI flow helpers live in `e2e/helpers.ts`). See [docs/TESTING.md](docs/TESTING.md) for test conventions, `e2e/helpers.ts` patterns, IndexedDB isolation, and accessible locators.
 5. Run `npm run preview` to serve the production build locally for QA.
 6. Run `node scripts/generate-icons.mjs` to regenerate the PNG icons from `scripts/icon-source.svg`. It needs Edge, Chrome, or Chromium; set `BROWSER_PATH` to override the browser location.
 
@@ -62,8 +62,8 @@ The app's records will be stored per-site in that iPhone browser profile. They w
 - Data is per device and browser; there is no sync.
 - iOS may evict storage for sites not added to the Home Screen. Install the app and use **Keep data on this device** in Settings (shown when the browser supports it and persistence isn't already granted).
 - The theme-color follows the in-app theme.
-- Verified in headless Edge at 390×844 (light and dark), including dialog and timer checks, but not yet verified on a real iPhone (iOS Safari, Home Screen install, offline/airplane mode, share-sheet export, safe areas, or VoiceOver).
-- Automated unit and component tests run with Vitest (`npm test`); `@playwright/test` (`^1.65.1`) is installed in `package.json`, but no e2e specs or `test:e2e` script exist on `master` yet.
+- Verified in headless Edge at 390×844 (light and dark), including dialog and timer checks, plus initial live-deployment UAT on a real iPhone ([docs/UAT.md](docs/UAT.md)); full iPhone sign-off (Home Screen install, offline/airplane mode, share-sheet export, safe areas, and VoiceOver) remains open pending the Phase 7 re-test.
+- Automated tests run with Vitest (`npm test`, 16 unit/component files) and Playwright (`npm run test:e2e`, 5 specs in `e2e/*.e2e.ts` + shared helpers in `e2e/helpers.ts`, run on `iphone` and `desktop` projects against `vite preview` on port `4175` using Edge locally and Chromium in `.github/workflows/ci.yml`).
 
 ### Security
 

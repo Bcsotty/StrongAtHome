@@ -6,6 +6,7 @@ import { closeWorkoutDatabase } from './storage/database'
 import { WorkoutRepository } from './storage/repository'
 import { toKilograms } from './domain/units'
 import type { LoadUnit, MeasurementMode, SetEntryDraft } from './domain/types'
+import { autoWorkoutName } from './domain/workoutNames'
 
 let databaseName = ''
 let repository: WorkoutRepository
@@ -101,7 +102,8 @@ describe('WorkoutHistory', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /history/i })).toBeTruthy()
     const items = await screen.findAllByRole('listitem')
     expect(items).toHaveLength(2)
-    expect(within(items[0]).getByText('Workout')).toBeTruthy()
+    // Older unnamed workouts are titled from their local start time.
+    expect(within(items[0]).getByText(autoWorkoutName(new Date('2025-03-05T10:00:00.000Z')))).toBeTruthy()
     expect(within(items[0]).getByText(/45 min/)).toBeTruthy()
     expect(within(items[0]).getByText(/1 exercise\b/)).toBeTruthy()
     expect(within(items[0]).getByText(/2 sets/)).toBeTruthy()

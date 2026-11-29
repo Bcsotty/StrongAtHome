@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { addExercise, benchPress, finishWorkout, goHome, loggedSets, logRepsSet, logTimedSet, openFirstHistoryWorkout, openNav, plank, startEmptyWorkout } from './helpers'
+import { resumeWorkout, addExercise, benchPress, finishWorkout, goHome, loggedSets, logRepsSet, logTimedSet, openFirstHistoryWorkout, openNav, plank, startEmptyWorkout } from './helpers'
 
 test('logs a workout, resumes it after a reload, and shows it in Home and History', async ({ page }) => {
   await page.goto('/')
@@ -14,8 +14,7 @@ test('logs a workout, resumes it after a reload, and shows it in Home and Histor
 
   // Reload mid-workout: the app returns to Home, and the active session resumes with every set.
   await page.reload()
-  await page.getByRole('button', { name: 'Start or resume workout' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: /Let’s get to it/ })).toBeVisible()
+  await resumeWorkout(page)
   await expect(loggedSets(page, benchPress)).toHaveCount(2)
   await expect(loggedSets(page, benchPress).nth(0)).toContainText('8')
   await expect(loggedSets(page, benchPress).nth(0)).toContainText('+20 kg')

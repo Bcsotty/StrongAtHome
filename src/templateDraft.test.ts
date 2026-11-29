@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { WorkoutTemplate } from './domain/types'
+import type { Exercise, WorkoutTemplate } from './domain/types'
 import {
   buildTemplateInput, draftFromTemplate, emptyDraft, templateDraftReducer, type TemplateDraft,
 } from './templateDraft'
@@ -9,7 +9,7 @@ const plank = { id: 'plank', name: 'Plank', measurementMode: 'time' as const }
 const squat = { id: 'squat', name: 'Squat', measurementMode: 'reps' as const }
 const hold = { id: 'hold', name: 'Weighted hold', measurementMode: 'time-load' as const }
 
-const withExercises = (...exercises: Array<typeof bench>): TemplateDraft =>
+const withExercises = (...exercises: Array<Pick<Exercise, 'id' | 'name' | 'measurementMode'>>): TemplateDraft =>
   templateDraftReducer(emptyDraft(), { type: 'addExercises', exercises })
 
 describe('templateDraftReducer', () => {

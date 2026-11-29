@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import './dashboard.css'
 import { useConfirm } from './ConfirmDialog'
 import { displayWorkoutName } from './domain/workoutNames'
@@ -70,14 +70,13 @@ export function HomeDashboard({ repository = workoutRepository, onOpenWorkout, o
     if (confirmed) await actions.deleteTemplate(template.id)
   }
 
-  const cardActions: TemplateCardActions = useMemo(() => ({
+  const cardActions: TemplateCardActions = {
     onOpen: ({ template }) => setPreviewId(template.id),
     onEdit: ({ template }) => onEditTemplate(template.id),
     onDuplicate: ({ template }) => void actions.duplicateTemplate(template.id),
     onMove: ({ template }) => setMovingId(template.id),
     onDelete: (summary) => void deleteTemplate(summary),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- deleteTemplate only reads stable callbacks.
-  }), [actions, onEditTemplate])
+  }
 
   const empty = data !== undefined && data.summaries.length === 0 && data.folders.length === 0
 

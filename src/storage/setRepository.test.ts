@@ -144,6 +144,18 @@ it.each([
   expect(await repository.listSets(entry.id)).toEqual([unchecked])
 })
 
+it('applies only measurement fields when toggling completion', async () => {
+  await repository.saveExercise(exercise)
+  await repository.saveWorkout(workout)
+  const entry = await addExercise()
+  const planned = await repository.addPlannedSet(entry.id, { restSecondsAfter: 45 })
+  const values = { reps: 7, restSecondsAfter: 0, order: 9 }
+
+  const checked = await repository.setSetCompletion(planned.id, true, values)
+
+  expect(checked).toMatchObject({ reps: 7, restSecondsAfter: 45, order: 0 })
+})
+
 it('refuses planned-row changes in a completed workout', async () => {
   await repository.saveExercise(exercise)
   const entry = await saveSession('finished', 1, 2)

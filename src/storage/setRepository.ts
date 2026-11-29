@@ -162,7 +162,12 @@ export class SetRepository {
     if (!set) throw new Error('Set not found. It may already have been deleted.')
     const exercise = await requireActiveExercise(tx, set.workoutExerciseId)
     const timestamp = nowIso()
-    const updated: SetEntry = { ...set, ...values, completedAt: completed ? timestamp : undefined, updatedAt: timestamp }
+    const updated: SetEntry = { ...set, completedAt: completed ? timestamp : undefined, updatedAt: timestamp }
+    if (values) {
+      if (Object.hasOwn(values, 'reps')) updated.reps = values.reps
+      if (Object.hasOwn(values, 'durationSeconds')) updated.durationSeconds = values.durationSeconds
+      if (Object.hasOwn(values, 'loadAdjustmentKg')) updated.loadAdjustmentKg = values.loadAdjustmentKg
+    }
     assertValid(updated, (value) => validateSetEntry(value, exercise.measurementModeSnapshot))
     await Promise.all([store.put(updated), done])
     return updated

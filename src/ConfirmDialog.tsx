@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { getFocusReturnTarget, useFocusTrap } from './useFocusTrap'
 
 export interface ConfirmOptions {
   title: string
@@ -16,8 +17,6 @@ export interface PromptOptions extends Omit<ConfirmOptions, 'destructive'> {
   label: string
   defaultValue?: string
 }
-
-const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
 
 interface ConfirmDialogProps extends ConfirmOptions {
   /** When set, the dialog shows a text field with this label (prompt variant). */
@@ -41,43 +40,13 @@ export function ConfirmDialog({
   const [value, setValue] = useState(defaultValue)
   const isPrompt = inputLabel !== undefined
 
-  useEffect(() => {
-    // Least-destructive control first: Cancel, or the text field for the (non-destructive) prompt.
-    const initial = isPrompt ? inputRef.current : cancelRef.current
-    initial?.focus()
-    inputRef.current?.select()
-    const keepFocusInside = (event: FocusEvent) => {
-      const dialog = dialogRef.current
-      if (dialog && event.target instanceof Node && !dialog.contains(event.target)) initial?.focus()
-    }
-    document.addEventListener('focusin', keepFocusInside)
-    return () => {
-      document.removeEventListener('focusin', keepFocusInside)
-      if (returnFocusTo?.isConnected) returnFocusTo.focus()
-    }
-    // Mount/unmount only: the parent renders a fresh dialog for every request.
-  }, [])
-
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      onCancel()
-      return
-    }
-    if (event.key !== 'Tab') return
-    const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector) ?? [])
-    if (focusable.length === 0) return
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
+  // Least-destructive control first: Cancel, or the text field for the (non-destructive) prompt.
+  const { onKeyDown } = useFocusTrap({
+    containerRef: dialogRef,
+    onEscape: onCancel,
+    getInitialFocus: () => (isPrompt ? inputRef.current : cancelRef.current),
+    returnFocusTo,
+  })
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -93,7 +62,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={message ? descriptionId : undefined}
-        onKeyDown={handleKeyDown}
+        onKeyDown={onKeyDown}
       >
         <form onSubmit={submit}>
           <h2 id={titleId} className="confirm-title">{title}</h2>
@@ -132,25 +101,12 @@ export function useConfirm(): {
 } {
   const [request, setRequest] = useState<PendingRequest>()
   const pending = useRef<PendingRequest | undefined>(undefined)
-  const lastPressed = useRef<HTMLElement | null>(null)
 
-  useEffect(() => {
-    // Safari (and iOS) do not focus buttons on click, so remember the last pressed control.
-    const remember = (event: Event) => {
-      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('button, a[href], [role="button"]') : null
-      if (target) lastPressed.current = target
-    }
-    document.addEventListener('click', remember, true)
-    return () => {
-      document.removeEventListener('click', remember, true)
-      pending.current?.settle(false, '')
-    }
-  }, [])
+  useEffect(() => () => pending.current?.settle(false, ''), [])
 
   const open = useCallback((spec: Omit<PendingRequest, 'trigger' | 'settle'>, resolve: (confirmed: boolean, value: string) => void) => {
     pending.current?.settle(false, '')
-    const active = document.activeElement
-    const trigger = active instanceof HTMLElement && active !== document.body ? active : lastPressed.current
+    const trigger = getFocusReturnTarget()
     const next: PendingRequest = {
       ...spec,
       trigger,

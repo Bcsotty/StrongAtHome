@@ -64,6 +64,8 @@ async function addExercise(id: string) {
   fireEvent.click(await within(picker).findByRole('checkbox', { name }))
   fireEvent.click(within(picker).getByRole('button', { name: /^Add \(1\)$/ }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add exercises' })).toBeNull())
+  // The picker closes before the repository writes finish; the button stays disabled until then.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add exercises' })).toBeEnabled())
 }
 
 describe('WorkoutLogger', () => {

@@ -19,6 +19,116 @@ interface Violation {
 
 // The visual audit runs on the iphone project only; each test below skips itself on other projects.
 
+/** Shape of one audit run in the page: the measured violations and how many elements were inspected. */
+interface AuditResult {
+  out: Array<{ kind: 'overflow' | 'target' | 'contrast'; selector: string; detail: string }>
+  controls: number
+  texts: number
+}
+
+/**
+ * The page-side audit. Passed to page.evaluate as a function so the negative control can run the exact same
+ * code against injected elements. Returns violations plus how many controls and text elements it looked at.
+ */
+function runAuditInPage(): AuditResult {
+  type Found = AuditResult['out'][number]
+  const out: Found[] = []
+
+  const selectorFor = (el: Element): string => {
+    if (el.id) return `#${el.id}`
+    const cls = (el as HTMLElement).className
+    const first = typeof cls === 'string' && cls.trim() ? `.${cls.trim().split(/\s+/)[0]}` : ''
+    const label = el.getAttribute('aria-label') ?? (el.textContent ?? '').trim().slice(0, 24)
+    return `${el.tagName.toLowerCase()}${first}${label ? ` "${label}"` : ''}`
+  }
+
+  // 1. Horizontal overflow of the document.
+  const docOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+  if (docOverflow > 0) out.push({ kind: 'overflow', selector: 'html', detail: `scrollWidth exceeds clientWidth by ${docOverflow}px` })
+
+  // Visually hidden (.sr-only) elements are clipped to 1px and are not touch targets or readable text.
+  const isVisible = (el: Element) => {
+    if (el.closest('.sr-only')) return false
+    const r = el.getBoundingClientRect()
+    const s = getComputedStyle(el)
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'
+  }
+
+  // 2. Touch targets. The effective target is the element's own box, or for an input that sits inside a
+  // <label> or is pointed at by a label[for], the larger of the input and label boxes (tapping the label toggles
+  // the input, so the row is the hit area). Controls must be >= 44x44, or >= 44px tall when full width.
+  const labelFor = (input: HTMLElement): HTMLElement | null => {
+    const wrapping = input.closest('label')
+    if (wrapping) return wrapping
+    if (input.id) return document.querySelector<HTMLElement>(`label[for="${CSS.escape(input.id)}"]`)
+    return null
+  }
+  const effectiveBox = (el: HTMLElement): { width: number; height: number } => {
+    const own = el.getBoundingClientRect()
+    const isInput = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement
+    const label = isInput ? labelFor(el) : null
+    if (!label) return { width: own.width, height: own.height }
+    const lb = label.getBoundingClientRect()
+    return { width: Math.max(own.width, lb.width), height: Math.max(own.height, lb.height) }
+  }
+
+  const controls = Array.from(document.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea'))
+    .filter((el) => isVisible(el) && !(el instanceof HTMLInputElement && el.type === 'hidden'))
+  for (const el of controls) {
+    const box = effectiveBox(el)
+    const fullWidth = box.width >= window.innerWidth * 0.8
+    const minOk = fullWidth ? box.height >= 44 : box.width >= 44 && box.height >= 44
+    if (!minOk) out.push({ kind: 'target', selector: selectorFor(el), detail: `${Math.round(box.width)}×${Math.round(box.height)}px` })
+  }
+
+  // 3. Text contrast against the first opaque background found walking up the tree.
+  // Accepts rgb()/rgba() and color(srgb r g b / a) (0..1 channels), which Chromium uses for color-mix().
+  const parse = (value: string): [number, number, number, number] | null => {
+    const srgb = value.match(/^color\(srgb\s+([^)]+)\)$/)
+    if (srgb) {
+      const parts = srgb[1].split(/[ ,/]+/).filter(Boolean).map(Number)
+      return [parts[0] * 255, parts[1] * 255, parts[2] * 255, parts.length > 3 ? parts[3] : 1]
+    }
+    const m = value.match(/^rgba?\(([^)]+)\)$/)
+    if (!m) return null
+    const parts = m[1].split(/[ ,/]+/).filter(Boolean).map(Number)
+    return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1]
+  }
+  const lum = ([r, g, b]: [number, number, number]) => {
+    const f = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+  }
+  const bgOf = (el: Element): [number, number, number] => {
+    let node: Element | null = el
+    while (node) {
+      const c = parse(getComputedStyle(node).backgroundColor)
+      if (c && c[3] > 0.99) return [c[0], c[1], c[2]]
+      node = node.parentElement
+    }
+    return [255, 255, 255]
+  }
+
+  const textNodes = Array.from(document.querySelectorAll<HTMLElement>('body *'))
+    .filter((el) => isVisible(el) && Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim()))
+  for (const el of textNodes) {
+    const s = getComputedStyle(el)
+    const fg = parse(s.color)
+    if (!fg) continue
+    const bg = bgOf(el)
+    const fgRgb: [number, number, number] = [fg[0], fg[1], fg[2]]
+    const L1 = lum(fgRgb)
+    const L2 = lum(bg)
+    const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05)
+    const size = parseFloat(s.fontSize)
+    const bold = parseInt(s.fontWeight, 10) >= 700
+    const required = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5
+    if (ratio < required) {
+      out.push({ kind: 'contrast', selector: selectorFor(el), detail: `${ratio.toFixed(2)}:1 (need ${required}:1), ${size}px` })
+    }
+  }
+  return { out, controls: controls.length, texts: textNodes.length }
+}
+
 async function setTheme(page: Page, theme: Theme): Promise<void> {
   await page.addInitScript((value) => localStorage.setItem('strong-at-home-theme', value), theme)
 }
@@ -51,90 +161,9 @@ async function seedHome(page: Page): Promise<void> {
   }
 }
 
-/** Overflow, touch-target and contrast audit of everything visible on the current screen. */
+/** Runs the page-side audit on the current screen and tags each violation with its screen and theme. */
 async function audit(page: Page, screen: string, theme: Theme): Promise<{ found: Violation[]; checked: { controls: number; texts: number } }> {
-  const result = await page.evaluate(() => {
-    type Found = { kind: 'overflow' | 'target' | 'contrast'; selector: string; detail: string }
-    const out: Found[] = []
-
-    const selectorFor = (el: Element): string => {
-      if (el.id) return `#${el.id}`
-      const cls = (el as HTMLElement).className
-      const first = typeof cls === 'string' && cls.trim() ? `.${cls.trim().split(/\s+/)[0]}` : ''
-      const label = el.getAttribute('aria-label') ?? (el.textContent ?? '').trim().slice(0, 24)
-      return `${el.tagName.toLowerCase()}${first}${label ? ` "${label}"` : ''}`
-    }
-
-    // 1. Horizontal overflow of the document.
-    const docOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
-    if (docOverflow > 0) out.push({ kind: 'overflow', selector: 'html', detail: `scrollWidth exceeds clientWidth by ${docOverflow}px` })
-
-    // Visually hidden (.sr-only) elements are clipped to 1px and are not touch targets or readable text.
-    const isVisible = (el: Element) => {
-      if (el.closest('.sr-only')) return false
-      const r = el.getBoundingClientRect()
-      const s = getComputedStyle(el)
-      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'
-    }
-
-    // 2. Touch targets: controls must be >= 44x44, or >= 44px tall when full width.
-    const controls = Array.from(document.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea'))
-      .filter((el) => isVisible(el) && !(el instanceof HTMLInputElement && el.type === 'hidden'))
-    for (const el of controls) {
-      const r = el.getBoundingClientRect()
-      const fullWidth = r.width >= window.innerWidth * 0.8
-      const minOk = fullWidth ? r.height >= 44 : r.width >= 44 && r.height >= 44
-      if (!minOk) out.push({ kind: 'target', selector: selectorFor(el), detail: `${Math.round(r.width)}×${Math.round(r.height)}px` })
-    }
-
-    // 3. Text contrast against the first opaque background found walking up the tree.
-    // Accepts rgb()/rgba() and color(srgb r g b / a) (0..1 channels), which Chromium uses for color-mix().
-    const parse = (value: string): [number, number, number, number] | null => {
-      const srgb = value.match(/^color\(srgb\s+([^)]+)\)$/)
-      if (srgb) {
-        const parts = srgb[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-        return [parts[0] * 255, parts[1] * 255, parts[2] * 255, parts.length > 3 ? parts[3] : 1]
-      }
-      const m = value.match(/^rgba?\(([^)]+)\)$/)
-      if (!m) return null
-      const parts = m[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-      return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1]
-    }
-    const lum = ([r, g, b]: [number, number, number]) => {
-      const f = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
-      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-    }
-    const bgOf = (el: Element): [number, number, number] => {
-      let node: Element | null = el
-      while (node) {
-        const c = parse(getComputedStyle(node).backgroundColor)
-        if (c && c[3] > 0.99) return [c[0], c[1], c[2]]
-        node = node.parentElement
-      }
-      return [255, 255, 255]
-    }
-
-    const textNodes = Array.from(document.querySelectorAll<HTMLElement>('body *'))
-      .filter((el) => isVisible(el) && Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim()))
-    for (const el of textNodes) {
-      const s = getComputedStyle(el)
-      const fg = parse(s.color)
-      if (!fg) continue
-      const bg = bgOf(el)
-      const fgRgb: [number, number, number] = [fg[0], fg[1], fg[2]]
-      const L1 = lum(fgRgb)
-      const L2 = lum(bg)
-      const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05)
-      const size = parseFloat(s.fontSize)
-      const bold = parseInt(s.fontWeight, 10) >= 700
-      const required = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5
-      if (ratio < required) {
-        out.push({ kind: 'contrast', selector: selectorFor(el), detail: `${ratio.toFixed(2)}:1 (need ${required}:1), ${size}px` })
-      }
-    }
-    return { out, controls: controls.length, texts: textNodes.length }
-  })
-
+  const result = await page.evaluate(runAuditInPage)
   console.log(`${screen} (${theme}) audited ${result.controls} controls and ${result.texts} text elements`)
   return {
     found: result.out.map((f) => ({ screen, theme, ...f })),
@@ -215,11 +244,51 @@ for (const theme of ['light', 'dark'] as const) {
         expect(checked.controls, 'controls audited').toBeGreaterThan(0)
         expect(checked.texts, 'text elements audited').toBeGreaterThan(0)
         console.log(found.length ? summaryTable(found) : `${screen.name} (${theme}): no violations`)
-        // Known app defect (picker row checkboxes are 24x24px). Only marked while the measured violations exist,
-        // so the test starts passing as soon as the implementer fixes the target size.
-        test.fail(found.length > 0, `Known app defect, measured:\n${summaryTable(found)}`)
         expect(found, summaryTable(found)).toEqual([])
       })
     }
+
+    test('negative control: the audit flags a 20x20 button and low-contrast text', async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== 'iphone', 'The visual audit runs on the iphone project only.')
+      await page.goto('/')
+      await goHome(page)
+
+      // Inject a known-bad 20x20 button and a known-bad low-contrast paragraph into the live DOM.
+      await page.evaluate(() => {
+        const host = document.createElement('div')
+        host.id = 'audit-negative-control'
+        host.innerHTML = `
+          <button type="button" id="audit-small-button" style="width:20px;height:20px;padding:0;border:0">x</button>
+          <p id="audit-low-contrast" style="color:#c8c8c8;background:#ffffff;font-size:16px;margin:0">low contrast text</p>`
+        document.querySelector('main')?.appendChild(host)
+      })
+
+      const result = await page.evaluate(runAuditInPage)
+      const flagged = result.out.map((v) => `${v.kind} ${v.selector} ${v.detail}`)
+      expect(flagged.some((line) => line.startsWith('target') && line.includes('#audit-small-button') && line.includes('20×20px')), flagged.join('\n')).toBe(true)
+      expect(flagged.some((line) => line.startsWith('contrast') && line.includes('#audit-low-contrast')), flagged.join('\n')).toBe(true)
+    })
+
+    test('negative control: a 24px checkbox inside a 56px label counts as its label box, so it passes', async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== 'iphone', 'The visual audit runs on the iphone project only.')
+      await page.goto('/')
+      await goHome(page)
+
+      // The picker row pattern: a 24px checkbox wrapped in a full-width label that is 56px tall.
+      await page.evaluate(() => {
+        const host = document.createElement('div')
+        host.id = 'audit-row-control'
+        host.innerHTML = `
+          <label id="audit-row" style="display:flex;align-items:center;width:100%;min-height:56px;margin:0">
+            <input id="audit-row-input" type="checkbox" style="width:24px;height:24px;margin:0" />
+            <span>Row label</span>
+          </label>`
+        document.querySelector('main')?.appendChild(host)
+      })
+
+      const result = await page.evaluate(runAuditInPage)
+      const flagged = result.out.filter((v) => v.selector.includes('audit-row-input'))
+      expect(flagged, flagged.map((v) => `${v.kind} ${v.selector} ${v.detail}`).join('\n')).toEqual([])
+    })
   })
 }

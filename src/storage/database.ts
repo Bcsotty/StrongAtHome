@@ -1,8 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { AppPreferences, Exercise, SetEntry, Workout, WorkoutExercise, WorkoutTemplate } from '../domain/types'
+import type { AppPreferences, Exercise, SetEntry, TemplateFolder, Workout, WorkoutExercise, WorkoutTemplate } from '../domain/types'
 
 export const DATABASE_NAME = 'strong-at-home'
-export const DATABASE_VERSION = 3
+export const DATABASE_VERSION = 4
 
 interface StrongAtHomeDatabase extends DBSchema {
   exercises: {
@@ -13,7 +13,7 @@ interface StrongAtHomeDatabase extends DBSchema {
   workouts: {
     key: string
     value: Workout
-    indexes: { 'by-started-at': string }
+    indexes: { 'by-started-at': string; 'by-template': string }
   }
   workoutExercises: {
     key: string
@@ -34,6 +34,11 @@ interface StrongAtHomeDatabase extends DBSchema {
     value: WorkoutTemplate
     indexes: { 'by-name': string }
   }
+  templateFolders: {
+    key: string
+    value: TemplateFolder
+    indexes: { 'by-order': number }
+  }
 }
 
 const openDatabases = new Map<string, Promise<IDBPDatabase<StrongAtHomeDatabase>>>()
@@ -43,7 +48,7 @@ export function openWorkoutDatabase(name = DATABASE_NAME): Promise<IDBPDatabase<
   if (existing) return existing
 
   const opening = openDB<StrongAtHomeDatabase>(name, DATABASE_VERSION, {
-    upgrade(db, oldVersion) {
+    upgrade(db, oldVersion, _newVersion, tx) {
       // Add new stores/indexes in a new `oldVersion < N` block for each schema migration.
       if (oldVersion < 1) {
         const exercises = db.createObjectStore('exercises', { keyPath: 'id' })
@@ -66,6 +71,12 @@ export function openWorkoutDatabase(name = DATABASE_NAME): Promise<IDBPDatabase<
       if (oldVersion < 3) {
         const templates = db.createObjectStore('templates', { keyPath: 'id' })
         templates.createIndex('by-name', 'name')
+      }
+
+      if (oldVersion < 4) {
+        const folders = db.createObjectStore('templateFolders', { keyPath: 'id' })
+        folders.createIndex('by-order', 'order')
+        tx.objectStore('workouts').createIndex('by-template', 'templateId')
       }
     },
   })

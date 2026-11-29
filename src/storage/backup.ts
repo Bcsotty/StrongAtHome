@@ -2,10 +2,12 @@ import type {
   AppPreferences,
   BackupData,
   BackupFile,
+  BackupFileInput,
   BackupPreview,
   Exercise,
   LoadUnit,
   SetEntry,
+  TemplateFolder,
   TemplateSetTarget,
   Workout,
   WorkoutExercise,
@@ -13,7 +15,7 @@ import type {
   WorkoutTemplateExercise,
 } from '../domain/types'
 import { fromKilograms } from '../domain/units'
-import { MAX_REST_SECONDS, validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
+import { MAX_REST_SECONDS, validateExercise, validateSetEntry, validateTemplateFolder, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
 
 export const MAX_BACKUP_BYTES = 20 * 1024 * 1024
 export const MAX_BACKUP_DEPTH = 8
@@ -23,6 +25,7 @@ export const BACKUP_RECORD_LIMITS = {
   workoutExercises: 200_000,
   sets: 1_000_000,
   templates: 1_000,
+  templateFolders: 1_000,
   templateExercises: 1_000,
   targetSets: 1_000,
   starterExerciseIds: 5_000,
@@ -154,14 +157,14 @@ const checkExercises = arrayOf(BACKUP_RECORD_LIMITS.exercises, (value, path) => 
 const checkWorkouts = arrayOf(BACKUP_RECORD_LIMITS.workouts, (value, path) => {
   const record = checkRecord<Workout>(value, path, {
     ...timestamps, id, startedAt: timestamp, completedAt: optional(timestamp),
-    name: optionalName, notes,
+    name: optionalName, notes, templateId: optional(id),
   })
   validateIssues(path, validateWorkout(record))
 })
 
 const checkTemplates = arrayOf(BACKUP_RECORD_LIMITS.templates, (value, path) => {
   const record = checkRecord<WorkoutTemplate>(value, path, {
-    ...timestamps, id, name,
+    ...timestamps, id, name, folderId: optional(id),
     exercises: arrayOf(BACKUP_RECORD_LIMITS.templateExercises, (entry, entryPath) => {
       checkRecord<WorkoutTemplateExercise>(entry, entryPath, { ...exerciseSnapshot, targetSets: setTargets })
     }),
@@ -176,16 +179,23 @@ const checkPreferences = optional((value, path) => {
   })
 })
 
-const recordStores = ['exercises', 'workouts', 'workoutExercises', 'sets', 'templates'] as const
+const checkTemplateFolders = arrayOf(BACKUP_RECORD_LIMITS.templateFolders, (value, path) => {
+  const record = checkRecord<TemplateFolder>(value, path, { ...timestamps, id, name, order: number })
+  validateIssues(path, validateTemplateFolder(record))
+})
+
+const recordStores = ['exercises', 'workouts', 'workoutExercises', 'sets', 'templates', 'templateFolders'] as const
 
 /** Validates backup records. The repository checks links against the final, possibly merged dataset. */
-export function assertValidBackup(value: unknown): asserts value is BackupFile {
+export function assertValidBackup(value: unknown): asserts value is BackupFileInput {
   checkObject(value, 'Backup')
   if (value.app !== 'strong-at-home') fail('Backup', 'This is not a strong-at-home backup.')
-  if (value.formatVersion !== 1) fail('Backup', 'Unsupported format version. Expected version 1.')
+  if (value.formatVersion !== 1 && value.formatVersion !== 2) {
+    fail('Backup', 'Unsupported format version. Expected version 1 or 2.')
+  }
   timestamp(value.exportedAt, 'exportedAt')
   const entries = new Map<string, WorkoutExercise>()
-  const data = checkRecord<BackupData>(value.data, 'data', {
+  const data = checkRecord<BackupFileInput['data']>(value.data, 'data', {
     exercises: checkExercises,
     workouts: checkWorkouts,
     workoutExercises: arrayOf(BACKUP_RECORD_LIMITS.workoutExercises, (entry, path) => {
@@ -209,20 +219,26 @@ export function assertValidBackup(value: unknown): asserts value is BackupFile {
       validateIssues(path, validateSetEntry(record, mode))
     }),
     templates: checkTemplates,
+    templateFolders: value.formatVersion === 1 ? optional(checkTemplateFolders) : checkTemplateFolders,
     preferences: checkPreferences,
   })
   // Known arrays are size-checked before walking unrecognized fields.
   checkStructure(value)
   for (const store of recordStores) {
     const ids = new Set<string>()
-    for (const { id } of data[store]) {
+    for (const { id } of data[store] ?? []) {
       if (ids.has(id)) fail(`data.${store}`, `Duplicate record ID "${id}".`)
       ids.add(id)
     }
   }
 }
 
-export function serializeBackup(backup: BackupFile): string {
+export function normalizeBackup(value: unknown): BackupFile {
+  assertValidBackup(value)
+  return { ...value, data: { ...value.data, templateFolders: value.data.templateFolders ?? [] } }
+}
+
+export function serializeBackup(backup: BackupFileInput): string {
   return JSON.stringify(backup, null, 2)
 }
 
@@ -269,8 +285,7 @@ export function parseBackup(text: string): { ok: true; backup: BackupFile } | { 
     return { ok: false, error: invalidJson }
   }
   try {
-    assertValidBackup(value)
-    return { ok: true, backup: value }
+    return { ok: true, backup: normalizeBackup(value) }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'The backup is invalid.' }
   }

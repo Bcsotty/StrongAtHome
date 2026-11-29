@@ -17,6 +17,7 @@ export interface Exercise {
 
 export interface Workout {
   id: string
+  templateId?: string
   name?: string
   startedAt: string
   completedAt?: string
@@ -57,9 +58,35 @@ export interface WorkoutTemplateExercise {
 export interface WorkoutTemplate {
   id: string
   name: string
+  folderId?: string
   exercises: WorkoutTemplateExercise[]
   createdAt: string
   updatedAt: string
+}
+
+export interface TemplateFolder {
+  id: string
+  name: string
+  order: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TemplateExerciseInput {
+  exerciseId: string
+  targetSets: TemplateSetTarget[]
+  defaultRestSeconds?: number
+}
+
+export interface TemplateInput {
+  name: string
+  folderId?: string
+  exercises: TemplateExerciseInput[]
+}
+
+export interface TemplateSummary {
+  template: WorkoutTemplate
+  lastPerformedAt?: string
 }
 
 export interface ExercisePersonalBests {
@@ -131,15 +158,22 @@ export interface BackupData {
   workoutExercises: WorkoutExercise[]
   sets: SetEntry[]
   templates: WorkoutTemplate[]
+  templateFolders: TemplateFolder[]
   preferences?: AppPreferences
 }
 
 export interface BackupFile {
   app: 'strong-at-home'
-  formatVersion: 1
+  formatVersion: 1 | 2
   exportedAt: string
   data: BackupData
 }
+
+/** The on-disk v1 format predates template folders. */
+export type BackupFileInput = BackupFile | (Omit<BackupFile, 'formatVersion' | 'data'> & {
+  formatVersion: 1
+  data: Omit<BackupData, 'templateFolders'> & { templateFolders?: undefined }
+})
 
 export type ImportMode = 'merge' | 'replace'
 

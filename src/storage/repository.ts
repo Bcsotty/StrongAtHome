@@ -4,6 +4,7 @@ import { calculateHomeStats } from '../domain/stats'
 import type {
   AppPreferences,
   BackupFile,
+  BackupFileInput,
   Exercise,
   ExerciseHistorySession,
   ExercisePersonalBests,
@@ -12,6 +13,9 @@ import type {
   LoadUnit,
   SetEntry,
   SetEntryDraft,
+  TemplateFolder,
+  TemplateInput,
+  TemplateSummary,
   ThemePreference,
   Workout,
   WorkoutDetail,
@@ -19,12 +23,14 @@ import type {
   WorkoutSummary,
   WorkoutTemplate,
 } from '../domain/types'
-import { assertValid, MAX_DEFAULT_REST_SECONDS, validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
-import { assertValidBackup } from './backup'
+import { assertValid, MAX_DEFAULT_REST_SECONDS, validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise } from '../domain/validation'
+import { autoWorkoutName } from '../domain/workoutNames'
+import { normalizeBackup } from './backup'
 import { openWorkoutDatabase } from './database'
+import { TemplateRepository } from './templateRepository'
 
 const historyStores = ['workouts', 'workoutExercises', 'sets'] as const
-const backupStores = [...historyStores, 'exercises', 'templates', 'preferences'] as const
+const backupStores = [...historyStores, 'exercises', 'templates', 'templateFolders', 'preferences'] as const
 
 function recordsById<T extends { id: string }>(
   existing: readonly T[], incoming: readonly T[], ownership?: { parentKey: keyof T; label: string; parentLabel: string },
@@ -68,9 +74,11 @@ function newestCompletionFirst(a: Workout, b: Workout): number {
 
 export class WorkoutRepository {
   private readonly databaseName?: string
+  private readonly templates: TemplateRepository
 
   constructor(databaseName?: string) {
     this.databaseName = databaseName
+    this.templates = new TemplateRepository(databaseName)
   }
 
   private database() {
@@ -247,38 +255,40 @@ export class WorkoutRepository {
 
   async exportBackup(): Promise<BackupFile> {
     const tx = (await this.database()).transaction(backupStores)
-    const [exercises, workouts, workoutExercises, sets, templates, preferences] = await Promise.all([
+    const [exercises, workouts, workoutExercises, sets, templates, templateFolders, preferences] = await Promise.all([
       tx.objectStore('exercises').getAll(),
       tx.objectStore('workouts').getAll(),
       tx.objectStore('workoutExercises').getAll(),
       tx.objectStore('sets').getAll(),
       tx.objectStore('templates').getAll(),
+      tx.objectStore('templateFolders').getAll(),
       tx.objectStore('preferences').get('app'),
       tx.done,
     ])
     return {
-      app: 'strong-at-home', formatVersion: 1, exportedAt: nowIso(),
-      data: { exercises, workouts, workoutExercises, sets, templates, ...(preferences && { preferences }) },
+      app: 'strong-at-home', formatVersion: 2, exportedAt: nowIso(),
+      data: { exercises, workouts, workoutExercises, sets, templates, templateFolders, ...(preferences && { preferences }) },
     }
   }
 
-  async importBackup(backup: BackupFile, mode: ImportMode): Promise<void> {
+  async importBackup(backup: BackupFileInput, mode: ImportMode): Promise<void> {
     if (mode !== 'merge' && mode !== 'replace') throw new Error('Choose merge or replace to import a backup.')
-    assertValidBackup(backup)
-    const { data } = backup
+    const { data } = normalizeBackup(backup)
     const tx = (await this.database()).transaction(backupStores, 'readwrite')
     const done = tx.done
     // Observe transaction rejection even if an individual request fails first.
     void done.catch(() => {})
     try {
-      const [existingWorkouts, existingEntries, existingSets, existingPreferences] = mode === 'merge'
+      const [existingWorkouts, existingEntries, existingSets, existingTemplates, existingFolderIds, existingPreferences] = mode === 'merge'
         ? await Promise.all([
           tx.objectStore('workouts').getAll(),
           tx.objectStore('workoutExercises').getAll(),
           tx.objectStore('sets').getAll(),
+          tx.objectStore('templates').getAll(),
+          tx.objectStore('templateFolders').getAllKeys(),
           tx.objectStore('preferences').get('app'),
         ])
-        : [[], [], [], undefined] as const
+        : [[], [], [], [], [], undefined] as const
       const workouts = recordsById(existingWorkouts, data.workouts)
       const entries = recordsById(existingEntries, data.workoutExercises, {
         parentKey: 'workoutId', label: 'workout exercise', parentLabel: 'workout',
@@ -301,6 +311,13 @@ export class WorkoutRepository {
         const entry = entries.get(set.workoutExerciseId)
         if (!entry) throw new Error(`Workout exercise "${set.workoutExerciseId}" not found for set "${set.id}".`)
         assertValid(set, (record) => validateSetEntry(record, entry.measurementModeSnapshot))
+      }
+
+      const folderIds = new Set([...existingFolderIds, ...data.templateFolders.map(({ id }) => id)])
+      for (const template of recordsById(existingTemplates, data.templates).values()) {
+        if (template.folderId !== undefined && !folderIds.has(template.folderId)) {
+          throw new Error(`Template folder "${template.folderId}" not found for template "${template.id}".`)
+        }
       }
 
       if (mode === 'replace') {
@@ -330,16 +347,16 @@ export class WorkoutRepository {
     return (await this.listWorkouts()).find((workout) => workout.completedAt === undefined)
   }
 
-  async startOrResumeWorkout(name?: string): Promise<Workout> {
+  async startOrResumeWorkout(name?: string, now = new Date()): Promise<Workout> {
     const db = await this.database()
     const workouts = await db.getAll('workouts')
     const active = workouts.find((workout) => workout.completedAt === undefined)
     if (active) return active
 
-    const timestamp = nowIso()
+    const timestamp = now.toISOString()
     const workout: Workout = {
       id: createId(),
-      name: name?.trim() || undefined,
+      name: name?.trim() || autoWorkoutName(now),
       startedAt: timestamp,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -349,13 +366,53 @@ export class WorkoutRepository {
     return workout
   }
 
-  async listTemplates(): Promise<WorkoutTemplate[]> {
-    return (await this.database()).getAll('templates').then((items) => items.sort((a, b) => a.name.localeCompare(b.name)))
+  getTemplate(id: string): Promise<WorkoutTemplate | undefined> {
+    return this.templates.getTemplate(id)
   }
 
-  async saveTemplate(template: WorkoutTemplate): Promise<void> {
-    assertValid(template, validateWorkoutTemplate)
-    await (await this.database()).put('templates', template)
+  listTemplates(): Promise<WorkoutTemplate[]> {
+    return this.templates.listTemplates()
+  }
+
+  listTemplateSummaries(): Promise<TemplateSummary[]> {
+    return this.templates.listTemplateSummaries()
+  }
+
+  createTemplate(input: TemplateInput): Promise<WorkoutTemplate> {
+    return this.templates.createTemplate(input)
+  }
+
+  updateTemplate(id: string, input: TemplateInput): Promise<WorkoutTemplate> {
+    return this.templates.updateTemplate(id, input)
+  }
+
+  duplicateTemplate(id: string): Promise<WorkoutTemplate> {
+    return this.templates.duplicateTemplate(id)
+  }
+
+  moveTemplateToFolder(templateId: string, folderId: string | undefined): Promise<void> {
+    return this.templates.moveTemplateToFolder(templateId, folderId)
+  }
+
+  saveTemplate(template: WorkoutTemplate): Promise<void> {
+    return this.templates.saveTemplate(template)
+  }
+
+  listTemplateFolders(): Promise<TemplateFolder[]> {
+    return this.templates.listTemplateFolders()
+  }
+
+  /** Duplicate names are allowed; distinguish folders by ID, not by name. */
+  createTemplateFolder(name: string): Promise<TemplateFolder> {
+    return this.templates.createTemplateFolder(name)
+  }
+
+  renameTemplateFolder(id: string, name: string): Promise<TemplateFolder> {
+    return this.templates.renameTemplateFolder(id, name)
+  }
+
+  deleteTemplateFolder(id: string): Promise<void> {
+    return this.templates.deleteTemplateFolder(id)
   }
 
   async createTemplateFromWorkout(workoutId: string, name: string): Promise<WorkoutTemplate> {
@@ -393,8 +450,8 @@ export class WorkoutRepository {
     return template
   }
 
-  async deleteTemplate(id: string): Promise<void> {
-    await (await this.database()).delete('templates', id)
+  deleteTemplate(id: string): Promise<void> {
+    return this.templates.deleteTemplate(id)
   }
 
   async startWorkoutFromTemplate(templateId: string, workoutName?: string): Promise<Workout> {
@@ -419,6 +476,7 @@ export class WorkoutRepository {
     const workout: Workout = {
       id: createId(),
       name: workoutName?.trim() || template.name,
+      templateId,
       startedAt: timestamp,
       createdAt: timestamp,
       updatedAt: timestamp,

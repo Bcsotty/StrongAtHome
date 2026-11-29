@@ -84,15 +84,43 @@ describe('backup JSON', () => {
       .toEqual({ ok: false, error: expect.stringMatching(new RegExp(`data\\.${store}.*at most.*records`, 'i')) })
   })
 
-  it('limits nested template arrays before visiting elements', () => {
-    const oversized = Array.from({ length: 1_001 }, () => null)
-    expect(parseData({ ...backup.data, templates: [{ ...backup.data.templates[0], exercises: oversized }] }))
-      .toEqual({ ok: false, error: expect.stringMatching(/templates.*exercises.*at most.*records/i) })
-    const entry = { ...backup.data.workoutExercises[0], targetSets: oversized }
-    expect(parseData({ ...backup.data, workoutExercises: [entry] }))
-      .toEqual({ ok: false, error: expect.stringMatching(/targetSets.*at most.*records/i) })
+  it('limits template exercises before visiting their elements', () => {
+    const exercises = Array.from({ length: 51 }, () => null)
+    expect(parseData({ ...backup.data, templates: [{ ...backup.data.templates[0], exercises }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/templates.*exercises.*at most 50/i) })
+  })
+
+  it('limits target sets in a template exercise before visiting their elements', () => {
+    const entry = { ...backup.data.workoutExercises[0], targetSets: Array.from({ length: 51 }, () => null) }
     expect(parseData({ ...backup.data, templates: [{ ...backup.data.templates[0], exercises: [entry] }] }))
-      .toEqual({ ok: false, error: expect.stringMatching(/targetSets.*at most.*records/i) })
+      .toEqual({ ok: false, error: expect.stringMatching(/targetSets.*at most 50/i) })
+  })
+
+  it('retains the separate legacy workout snapshot target set limit', () => {
+    const entry = { ...backup.data.workoutExercises[0], targetSets: Array.from({ length: 1_001 }, () => null) }
+    expect(parseData({ ...backup.data, workoutExercises: [entry] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/targetSets.*at most 1000 records/i) })
+  })
+
+  it('caps target sets across templates while accepting exactly the total limit', () => {
+    const template = backup.data.templates[0]
+    const exercises = Array.from({ length: 50 }, (_, order) => ({
+      ...backup.data.workoutExercises[0], id: `entry-${order}`, exerciseId: `exercise-${order}`, order,
+      targetSets: Array.from({ length: 50 }, () => ({ reps: 1 })),
+    }))
+    const templates = Array.from({ length: 8 }, (_, index) => ({ ...template, id: `template-${index}`, exercises }))
+    expect(parseData({ ...backup.data, templates }).ok).toBe(true)
+    expect(parseData({ ...backup.data, templates: [
+      ...templates, { ...template, exercises: [{ ...exercises[0], targetSets: [{ reps: 1 }] }] },
+    ] })).toEqual({ ok: false, error: expect.stringMatching(/total.*target sets.*20.?000/i) })
+  })
+
+  it('rejects repeated catalog exercises even when their template entry IDs differ', () => {
+    const { id, exerciseId, exerciseNameSnapshot, measurementModeSnapshot } = backup.data.workoutExercises[0]
+    const entry = { id, exerciseId, exerciseNameSnapshot, measurementModeSnapshot, order: 0, targetSets: [{ reps: 1 }] }
+    const templates = [{ ...backup.data.templates[0], exercises: [entry, { ...entry, id: 'different-entry', order: 1 }] }]
+    expect(parseData({ ...backup.data, templates }))
+      .toEqual({ ok: false, error: expect.stringMatching(/duplicate exercises are not allowed in a template/i) })
   })
 
   it('limits names, notes, and IDs while accepting the exact limits', () => {

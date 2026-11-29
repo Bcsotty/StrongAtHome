@@ -76,10 +76,10 @@ describe('standalone templates', () => {
     await expect(repository.duplicateTemplate('missing')).rejects.toThrow(/template not found/i)
   })
 
-  it('appends the copy suffix to the full name of an 80-character template', async () => {
+  it('preserves the copy suffix by truncating an 80-character template name', async () => {
     const name = 'x'.repeat(80)
     const template = await repository.createTemplate({ ...input, name })
-    expect((await repository.duplicateTemplate(template.id)).name).toBe(`${name} (copy)`)
+    expect((await repository.duplicateTemplate(template.id)).name).toBe(`${'x'.repeat(73)} (copy)`)
   })
 
   it('moves a template into a folder and back to unfiled', async () => {
@@ -114,6 +114,25 @@ describe('standalone templates', () => {
     expect(await repository.listTemplates()).toEqual([template])
   })
 
+  it('rejects too many exercises on create and update before catalog lookups', async () => {
+    const oversized = { ...input, exercises: Array.from({ length: 51 }, (_, index) => ({
+      ...input.exercises[0], exerciseId: `exercise-${index}`,
+    })) }
+    const previous = await repository.createTemplate(input)
+    await expect(repository.createTemplate(oversized)).rejects.toThrow(/at most 50 exercises/i)
+    await expect(repository.updateTemplate(previous.id, oversized)).rejects.toThrow(/at most 50 exercises/i)
+    expect(await repository.getTemplate(previous.id)).toEqual(previous)
+  })
+
+  it('rejects too many target sets on create and update', async () => {
+    const boundary = { ...input, exercises: [{ ...input.exercises[0], targetSets: Array.from({ length: 50 }, () => ({ durationSeconds: 30 })) }] }
+    const previous = await repository.createTemplate(boundary)
+    const oversized = { ...input, exercises: [{ ...boundary.exercises[0], targetSets: [...boundary.exercises[0].targetSets, { durationSeconds: 30 }] }] }
+    await expect(repository.createTemplate(oversized)).rejects.toThrow(/at most 50 target sets/i)
+    await expect(repository.updateTemplate(previous.id, oversized)).rejects.toThrow(/at most 50 target sets/i)
+    expect(await repository.getTemplate(previous.id)).toEqual(previous)
+  })
+
   it('rejects archived exercises on create and update', async () => {
     const template = await repository.createTemplate(input)
     await repository.saveExercise({ ...press, archived: true })
@@ -132,6 +151,23 @@ describe('template folders', () => {
     expect(renamed).toMatchObject({ id: first.id, name: 'Upper', order: first.order, createdAt: first.createdAt })
     expect(first.order).toBeLessThan(second.order)
     expect(await repository.listTemplateFolders()).toEqual([renamed, second])
+  })
+
+  it('reindexes imported folders in display order before appending at the order limit', async () => {
+    const backup = await repository.exportBackup()
+    backup.data.templateFolders = [
+      { ...timestamps, id: 'z', name: 'Zed', order: 100_000 },
+      { ...timestamps, id: 'a', name: 'Alpha', order: 100_000 },
+      { ...timestamps, id: 'b', name: 'Before', order: 9 },
+    ]
+    await repository.importBackup(backup, 'replace')
+    await expect(repository.createTemplateFolder(' ')).rejects.toThrow(/folder name.*required/i)
+    expect((await repository.listTemplateFolders()).map(({ order }) => order)).toEqual([9, 100_000, 100_000])
+
+    const added = await repository.createTemplateFolder('New folder')
+    expect(added.order).toBe(3)
+    expect((await repository.listTemplateFolders()).map(({ name, order }) => [name, order]))
+      .toEqual([['Before', 0], ['Alpha', 1], ['Zed', 2], ['New folder', 3]])
   })
 
   it('sorts equal-order folders by name', async () => {

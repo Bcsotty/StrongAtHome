@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorkoutTemplate } from './domain/types'
 import { TemplateEditor } from './TemplateEditor'
-import { closeWorkoutDatabase } from './storage/database'
+import { closeWorkoutDatabase, openWorkoutDatabase } from './storage/database'
 import { WorkoutRepository } from './storage/repository'
 
 let databaseName = ''
@@ -223,6 +223,36 @@ describe('TemplateEditor — editing', () => {
     expect(within(setGroup('Plank', 1)).getByLabelText('Duration (sec)')).toHaveValue(45)
     expect(within(setGroup('Plank', 2)).getByLabelText('Duration (sec)')).toHaveValue(60)
     expect(within(exerciseCard('Plank')).getByLabelText('Rest after each set (sec)')).toHaveValue(75)
+  })
+
+  it('disables adding target sets at the limit and re-enables it after removal', async () => {
+    const template = stored()
+    template.exercises[0].targetSets = Array.from({ length: 49 }, () => ({ durationSeconds: 30 }))
+    await setup({ templateId: template.id }, () => repository.saveTemplate(template))
+    const card = within(exerciseCard('Plank'))
+    const add = card.getByRole('button', { name: 'Add set to Plank' })
+    expect(add).toBeEnabled()
+    fireEvent.click(add)
+    expect(add).toBeDisabled()
+    expect(add).toHaveAccessibleDescription(/limit of 50 target sets/i)
+    fireEvent.click(add)
+    expect(card.getAllByRole('group', { name: /^Plank — set \d+$/ })).toHaveLength(50)
+    fireEvent.click(card.getByRole('button', { name: 'Remove set 50 of Plank' }))
+    expect(add).toBeEnabled()
+  })
+
+  it('warns about oversized legacy templates and renders only their first 50 sets', async () => {
+    const template = stored()
+    template.exercises[0].targetSets = Array.from({ length: 1_000 }, (_, index) => ({ durationSeconds: index + 1 }))
+    await setup({ templateId: template.id }, async () => {
+      await (await openWorkoutDatabase(databaseName)).put('templates', template)
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Plank.*only the first 50/i)
+    const card = within(exerciseCard('Plank'))
+    expect(card.getAllByRole('group', { name: /^Plank — set \d+$/ })).toHaveLength(50)
+    expect(within(setGroup('Plank', 50)).getByLabelText('Duration (sec)')).toHaveValue(50)
+    expect((await repository.getTemplate(template.id))?.exercises[0].targetSets).toHaveLength(1_000)
   })
 
   it('updates the stored template instead of creating a copy', async () => {

@@ -1,9 +1,13 @@
 import { createId, nowIso } from '../domain/ids'
 import type { TemplateFolder, TemplateInput, TemplateSummary, WorkoutTemplate } from '../domain/types'
-import { assertValid, DomainValidationError, MAX_TEMPLATE_NAME_LENGTH, validateTemplateFolder, validateWorkoutTemplate } from '../domain/validation'
+import {
+  assertTemplateExerciseLimits, assertTotalTemplateTargetSets, assertValid, DomainValidationError, DUPLICATE_TEMPLATE_EXERCISES,
+  MAX_ORDER, MAX_TEMPLATE_NAME_LENGTH, validateTemplateFolder, validateTemplateName, validateWorkoutTemplate,
+} from '../domain/validation'
 import { openWorkoutDatabase } from './database'
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+const byFolderOrder = (a: TemplateFolder, b: TemplateFolder) => a.order - b.order || byName(a, b)
 
 function requireTemplate(template: WorkoutTemplate | undefined): WorkoutTemplate {
   if (!template) throw new Error('Template not found.')
@@ -19,6 +23,19 @@ function changeFolder(template: WorkoutTemplate, folderId: string | undefined, u
   if (folderId === undefined) delete updated.folderId
   else updated.folderId = folderId
   return updated
+}
+
+async function checkTemplateBudget(store: { getAll(): Promise<WorkoutTemplate[]> }, template: WorkoutTemplate): Promise<void> {
+  let total = 0
+  for (const { targetSets } of template.exercises) total += targetSets.length
+  assertTotalTemplateTargetSets(total)
+  for (const existing of await store.getAll()) {
+    if (existing.id === template.id) continue
+    for (const { targetSets } of existing.exercises) {
+      total += targetSets.length
+      assertTotalTemplateTargetSets(total)
+    }
+  }
 }
 
 export class TemplateRepository {
@@ -72,13 +89,11 @@ export class TemplateRepository {
 
   private async writeTemplate(input: TemplateInput, id?: string): Promise<WorkoutTemplate> {
     const name = input.name.trim()
-    if (!name) throw new DomainValidationError(['Template name is required.'])
-    if (name.length > MAX_TEMPLATE_NAME_LENGTH) {
-      throw new DomainValidationError([`Template name must be at most ${MAX_TEMPLATE_NAME_LENGTH} characters.`])
-    }
+    assertValid(name, validateTemplateName)
     if (!input.exercises.length) throw new DomainValidationError(['Add at least one exercise to the template.'])
+    assertTemplateExerciseLimits(input.exercises)
     if (new Set(input.exercises.map(({ exerciseId }) => exerciseId)).size !== input.exercises.length) {
-      throw new DomainValidationError(['Duplicate exercises are not allowed in a template.'])
+      throw new DomainValidationError([DUPLICATE_TEMPLATE_EXERCISES])
     }
     if (input.exercises.some(({ targetSets }) => !targetSets.length)) {
       throw new DomainValidationError(['Each exercise must have at least one target set.'])
@@ -118,6 +133,7 @@ export class TemplateRepository {
       }),
     }
     assertValid(template, validateWorkoutTemplate)
+    await checkTemplateBudget(templates, template)
     await Promise.all([previous ? templates.put(template) : templates.add(template), tx.done])
     return template
   }
@@ -126,15 +142,19 @@ export class TemplateRepository {
     const tx = (await this.database()).transaction('templates', 'readwrite')
     void tx.done.catch(() => {})
     const source = requireTemplate(await tx.store.get(id))
+    assertTemplateExerciseLimits(source.exercises)
     const timestamp = nowIso()
+    const suffix = ' (copy)'
     const copy: WorkoutTemplate = {
       ...source,
       id: createId(),
-      name: `${source.name} (copy)`,
+      name: `${source.name.slice(0, MAX_TEMPLATE_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`,
       exercises: source.exercises.map((exercise) => ({ ...exercise, id: createId() })),
       createdAt: timestamp,
       updatedAt: timestamp,
     }
+    assertValid(copy, validateWorkoutTemplate)
+    await checkTemplateBudget(tx.store, copy)
     await Promise.all([tx.store.add(copy), tx.done])
     return copy
   }
@@ -153,12 +173,15 @@ export class TemplateRepository {
   }
 
   async saveTemplate(template: WorkoutTemplate): Promise<void> {
+    assertTemplateExerciseLimits(template.exercises)
     assertValid(template, validateWorkoutTemplate)
     const tx = (await this.database()).transaction(['templates', 'templateFolders'], 'readwrite')
     void tx.done.catch(() => {})
     const folderId = template.folderId
     if (folderId !== undefined) checkFolder(folderId, await tx.objectStore('templateFolders').get(folderId))
-    await Promise.all([tx.objectStore('templates').put(template), tx.done])
+    const templates = tx.objectStore('templates')
+    await checkTemplateBudget(templates, template)
+    await Promise.all([templates.put(template), tx.done])
   }
 
   async deleteTemplate(id: string): Promise<void> {
@@ -167,7 +190,7 @@ export class TemplateRepository {
 
   async listTemplateFolders(): Promise<TemplateFolder[]> {
     const folders = await (await this.database()).getAllFromIndex('templateFolders', 'by-order')
-    return folders.sort((a, b) => a.order - b.order || byName(a, b))
+    return folders.sort(byFolderOrder)
   }
 
   /** Duplicate names are allowed; distinguish folders by ID, not by name. */
@@ -175,11 +198,19 @@ export class TemplateRepository {
     const tx = (await this.database()).transaction('templateFolders', 'readwrite')
     void tx.done.catch(() => {})
     const last = await tx.store.index('by-order').openKeyCursor(null, 'prev')
+    const nextOrder = (last?.key ?? -1) + 1
+    const toReindex = nextOrder > MAX_ORDER
+      ? (await tx.store.index('by-order').getAll()).sort(byFolderOrder)
+      : undefined
     const timestamp = nowIso()
     const folder = assertValid({
-      id: createId(), name: name.trim(), order: (last?.key ?? -1) + 1, createdAt: timestamp, updatedAt: timestamp,
+      id: createId(), name: name.trim(), order: toReindex?.length ?? nextOrder, createdAt: timestamp, updatedAt: timestamp,
     }, validateTemplateFolder)
-    await Promise.all([tx.store.add(folder), tx.done])
+    await Promise.all([
+      ...(toReindex ?? []).map((existing, order) => tx.store.put({ ...existing, order })),
+      tx.store.add(folder),
+      tx.done,
+    ])
     return folder
   }
 

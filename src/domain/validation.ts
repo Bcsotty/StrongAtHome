@@ -26,7 +26,28 @@ export const MAX_DEFAULT_REST_SECONDS = 3_600
 export const MAX_ORDER = 100_000
 export const MAX_LOAD_ADJUSTMENT_KG = 2_000
 export const MAX_TEMPLATE_NAME_LENGTH = 80
-export const MAX_TEMPLATE_FOLDER_NAME_LENGTH = 60
+export const MAX_FOLDER_NAME_LENGTH = 60
+export const MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE = 50
+export const MAX_TEMPLATE_EXERCISES = 50
+export const MAX_TOTAL_TEMPLATE_TARGET_SETS = 20_000
+export const DUPLICATE_TEMPLATE_EXERCISES = 'Duplicate exercises are not allowed in a template.'
+
+export function assertTemplateExerciseLimits(exercises: readonly { targetSets: readonly TemplateSetTarget[] }[]): void {
+  if (exercises.length > MAX_TEMPLATE_EXERCISES) {
+    throw new DomainValidationError([`A template can have at most ${MAX_TEMPLATE_EXERCISES} exercises.`])
+  }
+  for (const { targetSets } of exercises) {
+    if (targetSets.length > MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE) {
+      throw new DomainValidationError([`A template exercise can have at most ${MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE} target sets.`])
+    }
+  }
+}
+
+export function assertTotalTemplateTargetSets(count: number): void {
+  if (count > MAX_TOTAL_TEMPLATE_TARGET_SETS) {
+    throw new DomainValidationError([`The total number of template target sets cannot exceed ${MAX_TOTAL_TEMPLATE_TARGET_SETS}.`])
+  }
+}
 
 const isNonEmpty = (value: string | undefined): boolean => Boolean(value?.trim())
 const isTimestamp = (value: string | undefined): boolean =>
@@ -120,15 +141,22 @@ export function validateWorkoutExercise(entry: WorkoutExercise): string[] {
   return issues
 }
 
-export function validateWorkoutTemplate(template: WorkoutTemplate): string[] {
-  const issues: string[] = []
+export function validateTemplateName(name: string, maxLength = MAX_TEMPLATE_NAME_LENGTH): string[] {
+  if (!isNonEmpty(name)) return ['Template name is required.']
+  if (name.length > maxLength) return [`Template name must be at most ${maxLength} characters.`]
+  return []
+}
+
+export function validateWorkoutTemplate(template: WorkoutTemplate, maxNameLength = MAX_TEMPLATE_NAME_LENGTH): string[] {
+  const issues = validateTemplateName(template.name, maxNameLength)
   if (!isNonEmpty(template.id)) issues.push('Template ID is required.')
-  if (!isNonEmpty(template.name)) issues.push('Template name is required.')
   if (!isTimestamp(template.createdAt) || !isTimestamp(template.updatedAt)) issues.push('Template timestamps must be valid dates.')
   const ids = new Set<string>()
+  const catalogIds = new Set<string>()
   for (const [index, exercise] of template.exercises.entries()) {
     if (!isNonEmpty(exercise.id) || ids.has(exercise.id)) issues.push('Template exercise IDs must be unique and non-empty.')
     ids.add(exercise.id)
+    catalogIds.add(exercise.exerciseId)
     if (!isNonEmpty(exercise.exerciseId) || !isNonEmpty(exercise.exerciseNameSnapshot)) {
       issues.push('Template exercises must include a catalog ID and name snapshot.')
     }
@@ -140,6 +168,7 @@ export function validateWorkoutTemplate(template: WorkoutTemplate): string[] {
     checkDefaultRest(issues, exercise.defaultRestSeconds)
     checkTargets(issues, exercise.targetSets)
   }
+  if (catalogIds.size !== template.exercises.length) issues.push(DUPLICATE_TEMPLATE_EXERCISES)
   return issues
 }
 
@@ -147,8 +176,8 @@ export function validateTemplateFolder(folder: TemplateFolder): string[] {
   const issues: string[] = []
   if (!isNonEmpty(folder.id)) issues.push('Template folder ID is required.')
   if (!isNonEmpty(folder.name)) issues.push('Folder name is required.')
-  else if (folder.name.length > MAX_TEMPLATE_FOLDER_NAME_LENGTH) {
-    issues.push(`Folder name must be at most ${MAX_TEMPLATE_FOLDER_NAME_LENGTH} characters.`)
+  else if (folder.name.length > MAX_FOLDER_NAME_LENGTH) {
+    issues.push(`Folder name must be at most ${MAX_FOLDER_NAME_LENGTH} characters.`)
   }
   checkWholeNumber(issues, folder.order, 0, MAX_ORDER,
     'Folder order must be a non-negative integer.', `Folder order must be at most ${MAX_ORDER}.`)

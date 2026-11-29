@@ -149,7 +149,7 @@ export async function fillExercise(page: Page, spec: TemplateExerciseSpec): Prom
 
 /** Creates a template through Home's "+ Template" editor and waits until its card is on the dashboard. */
 export async function createTemplate(page: Page, spec: TemplateSpec): Promise<void> {
-  await goHome(page)
+  await openHome(page)
   await page.getByRole('button', { name: '+ Template', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'New template', exact: true })).toBeVisible()
   await page.getByLabel('Template name').fill(spec.name)
@@ -174,6 +174,53 @@ export async function startFromPreview(page: Page, templateName: string): Promis
   const preview = await openPreview(page, templateName)
   await preview.getByRole('button', { name: 'Start workout', exact: true }).click()
   await expect(activeWorkoutHeading(page)).toBeVisible()
+}
+
+/** Vertical scroll position of the page (the scrolling element behind any open dialog). */
+export function pageScrollY(page: Page): Promise<number> {
+  return page.evaluate(() => window.scrollY)
+}
+
+export interface Point { x: number; y: number }
+
+/** One primary pointer that can press, hold, move and release, so specs can interleave key presses mid-gesture. */
+export interface DragPointer {
+  down(at: Point): Promise<void>
+  moveTo(to: Point, steps?: number): Promise<void>
+  up(): Promise<void>
+  close(): Promise<void>
+}
+
+/**
+ * Mouse events on desktop; CDP touch events on the touch-emulated iPhone project, where page.mouse does not produce
+ * touch pointers. Both produce pointer events that the page's pointer handlers receive.
+ */
+export async function openPointer(page: Page, touch: boolean): Promise<DragPointer> {
+  if (!touch) {
+    return {
+      down: async (at) => { await page.mouse.move(at.x, at.y); await page.mouse.down() },
+      moveTo: async (to, steps = 10) => { await page.mouse.move(to.x, to.y, { steps }) },
+      up: () => page.mouse.up(),
+      close: async () => undefined,
+    }
+  }
+  const client = await page.context().newCDPSession(page)
+  let at: Point = { x: 0, y: 0 }
+  return {
+    down: async (point) => {
+      at = point
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    },
+    moveTo: async (to, steps = 10) => {
+      for (let step = 1; step <= steps; step++) {
+        const point = { x: at.x + ((to.x - at.x) * step) / steps, y: at.y + ((to.y - at.y) * step) / steps }
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] })
+      }
+      at = to
+    },
+    up: async () => { await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) },
+    close: () => client.detach(),
+  }
 }
 
 export function activeWorkoutHeading(page: Page): Locator {

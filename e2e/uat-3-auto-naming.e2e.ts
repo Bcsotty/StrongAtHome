@@ -22,6 +22,32 @@ async function createTemplate(page: Page, name: string, exerciseName: string, re
   await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
 }
 
+/** Every window edge in the revised UAT-3 table (local time). Edges are where off-by-one hour bugs show. */
+const windowEdges: Array<{ time: string; iso: string; name: string }> = [
+  { time: '00:00', iso: '2026-11-29T00:00:00-05:00', name: 'Early morning workout' },
+  { time: '05:59', iso: '2026-11-29T05:59:00-05:00', name: 'Early morning workout' },
+  { time: '06:00', iso: '2026-11-29T06:00:00-05:00', name: 'Morning workout' },
+  { time: '11:59', iso: '2026-11-29T11:59:00-05:00', name: 'Morning workout' },
+  { time: '12:00', iso: '2026-11-29T12:00:00-05:00', name: 'Afternoon workout' },
+  { time: '16:59', iso: '2026-11-29T16:59:00-05:00', name: 'Afternoon workout' },
+  { time: '17:00', iso: '2026-11-29T17:00:00-05:00', name: 'Evening workout' },
+  { time: '20:59', iso: '2026-11-29T20:59:00-05:00', name: 'Evening workout' },
+  { time: '21:00', iso: '2026-11-29T21:00:00-05:00', name: 'Night workout' },
+  { time: '23:59', iso: '2026-11-29T23:59:00-05:00', name: 'Night workout' },
+]
+
+test.describe('UAT-3 window edges', () => {
+  for (const edge of windowEdges) {
+    test(`names a workout started at ${edge.time} "${edge.name}"`, async ({ page }) => {
+      await page.clock.install({ time: new Date(edge.iso) })
+      await page.goto('/')
+      await startEmptyWorkout(page)
+
+      await expect(page.getByLabel(/^Workout name/)).toHaveValue(edge.name)
+    })
+  }
+})
+
 test.describe('UAT-3 workout auto-naming', () => {
   test('starting an empty workout asks for no name', async ({ page }) => {
     await page.clock.install({ time: earlyMorning })

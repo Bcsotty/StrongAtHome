@@ -36,6 +36,66 @@ describe('backup JSON', () => {
     expect(parseBackup(text)).toEqual({ ok: false, error: expect.stringMatching(error) })
   })
 
+  it('enforces the 20 MiB UTF-8 limit at the boundary for multibyte text', () => {
+    const prefix = JSON.stringify(backup).slice(0, -1) + ',"extra":'
+    const value = '"é😀"}'
+    // The two Unicode characters use six UTF-8 bytes but only three UTF-16 code units.
+    const text = prefix + ' '.repeat(20 * 1024 * 1024 - prefix.length - 9) + value
+    expect(parseBackup(text).ok).toBe(true)
+    const oversized = parseBackup(text + ' ')
+    expect(oversized.ok).toBe(false)
+    if (!oversized.ok) expect(oversized.error).toMatch(/large|size/i)
+  })
+
+  it('limits nesting before JSON parsing, ignoring brackets and escaped quotes in strings', () => {
+    const text = JSON.stringify({ ...backup, extra: '"\\' + '[{'.repeat(10) })
+    expect(parseBackup(text)).toMatchObject({ ok: true })
+    const nested = '['.repeat(7) + '0' + ']'.repeat(7)
+    expect(parseBackup(`${text.slice(0, -1)},"nested":${nested}}`)).toMatchObject({ ok: true })
+    const tooDeep = `${text.slice(0, -1)},"nested":[${nested}]`
+    for (const suffix of ['}', '']) {
+      expect(parseBackup(tooDeep + suffix))
+        .toEqual({ ok: false, error: expect.stringMatching(/nesting.*8/i) })
+    }
+  })
+
+  it.each([
+    ['exercises', 5_000], ['workouts', 20_000], ['workoutExercises', 200_000],
+    ['sets', 1_000_000], ['templates', 1_000],
+  ])('checks the %s record limit before visiting elements', (store, limit) => {
+    expect(parseData({ ...backup.data, [store]: Array.from({ length: limit + 1 }, () => null) }))
+      .toEqual({ ok: false, error: expect.stringMatching(new RegExp(`data\\.${store}.*at most.*records`, 'i')) })
+  })
+
+  it('limits nested template arrays before visiting elements', () => {
+    const oversized = Array.from({ length: 1_001 }, () => null)
+    expect(parseData({ ...backup.data, templates: [{ ...backup.data.templates[0], exercises: oversized }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/templates.*exercises.*at most.*records/i) })
+    const entry = { ...backup.data.workoutExercises[0], targetSets: oversized }
+    expect(parseData({ ...backup.data, workoutExercises: [entry] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/targetSets.*at most.*records/i) })
+    expect(parseData({ ...backup.data, templates: [{ ...backup.data.templates[0], exercises: [entry] }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/targetSets.*at most.*records/i) })
+  })
+
+  it('limits names, notes, and IDs while accepting the exact limits', () => {
+    const record = { ...backup.data.exercises[0], id: 'i'.repeat(100), name: 'n'.repeat(200), notes: 'n'.repeat(5_000) }
+    expect(parseData({ ...backup.data, exercises: [record] })).toMatchObject({ ok: true })
+    for (const field of ['id', 'name', 'notes'] as const) {
+      expect(parseData({ ...backup.data, exercises: [{ ...record, [field]: record[field] + 'x' }] }))
+        .toEqual({ ok: false, error: expect.stringMatching(new RegExp(`${field}.*at most.*characters`, 'i')) })
+    }
+  })
+
+  it.each(['__proto__', 'constructor', 'prototype', 'hasOwnProperty', 'toString', 'valueOf'])('rejects the reserved ID %s in records and references', (id) => {
+    expect(parseData({ ...backup.data, exercises: [{ ...backup.data.exercises[0], id }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/exercises.*id.*reserved/i) })
+    expect(parseData({ ...backup.data, sets: [{ ...set, workoutExerciseId: id }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/workoutExerciseId.*reserved/i) })
+    expect(parseData({ ...backup.data, preferences: { ...backup.data.preferences, starterExerciseIds: [id] } }))
+      .toEqual({ ok: false, error: expect.stringMatching(/starterExerciseIds.*reserved/i) })
+  })
+
   it.each(['__proto__', 'constructor', 'prototype'])('rejects the key %s even in unrecognized nested fields', (key) => {
     expect(parseData({ ...backup.data, extra: [{ [key]: {} }] }))
       .toEqual({ ok: false, error: expect.stringContaining(key) })
@@ -53,6 +113,34 @@ describe('backup JSON', () => {
     ['invalid preferences', { ...backup.data, preferences: { id: 'app', loadUnit: 'oz' } }, /loadUnit/i],
   ])('rejects %s', (_label, data, error) => {
     expect(parseData(data)).toEqual({ ok: false, error: expect.stringMatching(error) })
+  })
+
+  it.each([
+    ['reps', 10_001, /reps/i], ['durationSeconds', 86_401, /duration/i],
+    ['loadAdjustmentKg', -2_001, /load/i], ['restSecondsAfter', 86_401, /rest/i],
+  ] as const)('rejects out-of-range %s in backup targets', (field, value, message) => {
+    const entry = { ...backup.data.workoutExercises[0], targetSets: [{ [field]: value }] }
+    expect(parseData({ ...backup.data, workoutExercises: [entry] }))
+      .toEqual({ ok: false, error: expect.stringMatching(message) })
+    expect(parseData({ ...backup.data, templates: [{ ...backup.data.templates[0], exercises: [entry] }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(message) })
+  })
+
+  it('bounds order and default rest in backups', () => {
+    const entry = { ...backup.data.workoutExercises[0], order: 100_000, defaultRestSeconds: 86_400 }
+    const preferences = { ...backup.data.preferences!, defaultRestSeconds: 86_400 }
+    expect(parseData({ ...backup.data, workoutExercises: [entry], preferences })).toMatchObject({ ok: true })
+    expect(parseData({ ...backup.data, workoutExercises: [{ ...entry, order: 100_001 }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/order/i) })
+    expect(parseData({ ...backup.data, workoutExercises: [{ ...entry, defaultRestSeconds: 86_401 }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/default rest|defaultRestSeconds/i) })
+    expect(parseData({ ...backup.data, preferences: { ...preferences, defaultRestSeconds: 86_401 } }))
+      .toEqual({ ok: false, error: expect.stringMatching(/defaultRestSeconds/i) })
+  })
+
+  it('rejects unsafe integer reps in backup sets', () => {
+    expect(parseData({ ...backup.data, sets: [{ ...set, reps: Number.MAX_SAFE_INTEGER + 1 }] }))
+      .toEqual({ ok: false, error: expect.stringMatching(/rep count/i) })
   })
 
   it('allows a structurally valid set to reference a workout exercise that will be resolved at import', () => {
@@ -80,6 +168,17 @@ describe('workout CSV', () => {
     }
     expect(buildWorkoutCsv(data, 'lb').split('\r\n', 1)[0]).toBe('Workout date,Workout name,Started at,Completed at,Exercise,Set,Reps,Duration (sec),Load adjustment (lb),Rest after (sec),Set notes,Workout notes')
     expect(buildWorkoutCsv(data, 'lb')).toContain(`\r\n2026-11-29,"'=SUM(1,2)",${startedAt},${completedAt},"Pull-up, ""assisted""",1,8,,-2.2,0,'\tStart here,"'@end\r\nNext line"`)
+  })
+
+  it('prefixes risky text after leading whitespace and controls without changing numeric cells', () => {
+    const data = {
+      ...backup.data,
+      workouts: [{ ...workout, name: '  =marker', notes: '\rplain note' }],
+      workoutExercises: [{ ...backup.data.workoutExercises[0], exerciseNameSnapshot: '\u00a0\u000b+marker' }],
+      sets: [{ ...set, reps: -8, durationSeconds: -3, notes: '\u200b @marker' }],
+    }
+    const csv = buildWorkoutCsv(data, 'kg')
+    expect(csv).toContain(`,'  =marker,${timestamp},${timestamp},'\u00a0\u000b+marker,1,-8,-3,-1,,'\u200b @marker,"'\rplain note"`)
   })
 
   it('orders rows by workout date, exercise, and set order, excluding the active workout', () => {

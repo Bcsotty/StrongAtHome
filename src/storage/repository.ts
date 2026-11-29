@@ -26,9 +26,17 @@ import { openWorkoutDatabase } from './database'
 const historyStores = ['workouts', 'workoutExercises', 'sets'] as const
 const backupStores = [...historyStores, 'exercises', 'templates', 'preferences'] as const
 
-function recordsById<T extends { id: string }>(existing: readonly T[], incoming: readonly T[]): Map<string, T> {
+function recordsById<T extends { id: string }>(
+  existing: readonly T[], incoming: readonly T[], ownership?: { parentKey: keyof T; label: string; parentLabel: string },
+): Map<string, T> {
   const records = new Map(existing.map((record) => [record.id, record]))
-  for (const record of incoming) records.set(record.id, record)
+  for (const record of incoming) {
+    const previous = records.get(record.id)
+    if (previous && ownership && previous[ownership.parentKey] !== record[ownership.parentKey]) {
+      throw new Error(`Cannot merge ${ownership.label} "${record.id}": cannot move it to a different ${ownership.parentLabel}.`)
+    }
+    records.set(record.id, record)
+  }
   return records
 }
 
@@ -265,8 +273,12 @@ export class WorkoutRepository {
         ])
         : [[], [], [], undefined] as const
       const workouts = recordsById(existingWorkouts, data.workouts)
-      const entries = recordsById(existingEntries, data.workoutExercises)
-      const sets = recordsById(existingSets, data.sets)
+      const entries = recordsById(existingEntries, data.workoutExercises, {
+        parentKey: 'workoutId', label: 'workout exercise', parentLabel: 'workout',
+      })
+      const sets = recordsById(existingSets, data.sets, {
+        parentKey: 'workoutExerciseId', label: 'set', parentLabel: 'workout exercise',
+      })
       const preferences = mode === 'merge' ? mergePreferences(existingPreferences, data.preferences) : data.preferences
 
       let activeCount = 0
@@ -489,14 +501,18 @@ export class WorkoutRepository {
     targetSets?: WorkoutExercise['targetSets']
     defaultRestSeconds?: number
   }): Promise<WorkoutExercise> {
-    const db = await this.database()
+    const tx = (await this.database()).transaction(['workouts', 'exercises', 'workoutExercises'], 'readwrite')
+    const done = tx.done
+    // Read requests can fail before the write awaits transaction completion.
+    void done.catch(() => {})
+    const entries = tx.objectStore('workoutExercises')
     const [workout, exercise] = await Promise.all([
-      db.get('workouts', input.workoutId),
-      db.get('exercises', input.exerciseId),
+      tx.objectStore('workouts').get(input.workoutId),
+      tx.objectStore('exercises').get(input.exerciseId),
     ])
     if (!workout) throw new Error('Workout not found.')
     if (!exercise || exercise.archived) throw new Error('Choose an active exercise from the catalog.')
-    const alreadyAdded = (await db.getAllFromIndex('workoutExercises', 'by-workout', input.workoutId))
+    const alreadyAdded = (await entries.index('by-workout').getAll(input.workoutId))
       .some((entry) => entry.exerciseId === input.exerciseId)
     if (alreadyAdded) {
       throw new Error('This exercise is already in the workout. Add another set in its existing section.')
@@ -514,7 +530,7 @@ export class WorkoutRepository {
       defaultRestSeconds: input.defaultRestSeconds,
     }
     assertValid(entry, validateWorkoutExercise)
-    await db.put('workoutExercises', entry)
+    await Promise.all([entries.put(entry), done])
     return entry
   }
 
@@ -555,24 +571,27 @@ export class WorkoutRepository {
     await tx.done
   }
 
-  async saveSet(draft: SetEntryDraft): Promise<SetEntry> {
-    const db = await this.database()
-    const workoutExercise = await db.get('workoutExercises', draft.workoutExerciseId)
+  private async writeSet(draft: SetEntryDraft, buildEntry: () => SetEntry): Promise<SetEntry> {
+    const tx = (await this.database()).transaction(['workoutExercises', 'sets'], 'readwrite')
+    const done = tx.done
+    void done.catch(() => {})
+    const workoutExercise = await tx.objectStore('workoutExercises').get(draft.workoutExerciseId)
     if (!workoutExercise) throw new Error('Workout exercise not found.')
     assertValid(draft, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
-
-    const timestamp = nowIso()
-    const entry: SetEntry = { ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp }
-    await db.put('sets', entry)
+    const entry = buildEntry()
+    await Promise.all([tx.objectStore('sets').put(entry), done])
     return entry
   }
 
+  async saveSet(draft: SetEntryDraft): Promise<SetEntry> {
+    return this.writeSet(draft, () => {
+      const timestamp = nowIso()
+      return { ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp }
+    })
+  }
+
   async updateSet(entry: SetEntry): Promise<void> {
-    const db = await this.database()
-    const workoutExercise = await db.get('workoutExercises', entry.workoutExerciseId)
-    if (!workoutExercise) throw new Error('Workout exercise not found.')
-    assertValid(entry, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
-    await db.put('sets', { ...entry, updatedAt: nowIso() })
+    await this.writeSet(entry, () => ({ ...entry, updatedAt: nowIso() }))
   }
 
   async listSets(workoutExerciseId: string): Promise<SetEntry[]> {

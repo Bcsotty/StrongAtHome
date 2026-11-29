@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { closeWorkoutDatabase, DATABASE_NAME } from './storage/database'
-import { workoutRepository } from './storage/repository'
+import { serializeBackup } from './storage/backup'
+import { WorkoutRepository, workoutRepository } from './storage/repository'
 import { restTimerStorageKey, stopwatchStorageKey } from './domain/timers'
 
 afterEach(async () => {
@@ -106,6 +107,60 @@ describe('app shell', () => {
     expect(screen.getByRole('button', { name: /back to history/i })).toBeTruthy()
   })
 
+  it('opens Settings from the nav and marks it as the current page', async () => {
+    render(<App />)
+
+    const settingsButton = screen.getByRole('button', { name: 'Settings' })
+    expect(settingsButton).toBeEnabled()
+    fireEvent.click(settingsButton)
+
+    expect(await screen.findByRole('heading', { level: 1, name: /settings/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('button', { name: 'Home' }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('links the Home privacy note to Settings for backup', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: /back up in settings/i }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: /settings/i })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: /backup & export/i })).toBeTruthy()
+  })
+
+  it('applies and persists a theme chosen in Settings', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'Dark' }))
+
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
+    expect(localStorage.getItem('strong-at-home-theme')).toBe('dark')
+    await waitFor(async () => expect((await workoutRepository.getPreferences()).theme).toBe('dark'))
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  })
+
+  it('re-reads the theme after a backup is imported from Settings', async () => {
+    const sourceName = `app-import-source-${Date.now()}`
+    const source = new WorkoutRepository(sourceName)
+    try {
+      await source.saveTheme('dark')
+      const backupText = serializeBackup(await source.exportBackup())
+      render(<App />)
+      expect(document.documentElement.dataset.theme).toBe('light')
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+      await screen.findByRole('heading', { level: 1, name: /settings/i })
+
+      fireEvent.change(screen.getByLabelText('Choose backup file'), { target: { files: [new File([backupText], 'backup.json', { type: 'application/json' })] } })
+      fireEvent.click(await screen.findByRole('button', { name: /merge into this device/i }))
+
+      await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
+      expect(localStorage.getItem('strong-at-home-theme')).toBe('dark')
+    } finally {
+      await closeWorkoutDatabase(sourceName)
+      indexedDB.deleteDatabase(sourceName)
+    }
+  })
   it('updates every theme-color meta tag when the theme changes', async () => {
     const metas = [document.createElement('meta'), document.createElement('meta')]
     metas.forEach((meta, index) => {

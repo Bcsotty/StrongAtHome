@@ -48,7 +48,8 @@ h1 span { color: var(--green); }
 .lock-icon { font-size: 18px; }
 .privacy-note p { flex: 1; margin: 0; font-size: 11px; line-height: 1.5; }
 .privacy-note strong { color: #394e39; }
-.privacy-arrow { font-size: 15px; }
+.privacy-link { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 4px; border: 0; color: #394e39; background: transparent; font: inherit; font-size: 11px; font-weight: 700; text-align: right; cursor: pointer; }
+.privacy-link:focus-visible { outline: 3px solid #799e52; outline-offset: 2px; }
 .footer-note { margin-top: 31px; color: #a0a49b; text-align: center; font-size: 9px; letter-spacing: 1.45px; }
 .footer-note span { padding-left: 5px; color: #8ca070; }
 .bottom-nav { position: fixed; z-index: 2; right: 0; bottom: 0; left: 0; display: flex; justify-content: space-around; width: min(100%, 560px); margin: auto; padding: 12px 10px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #eae9e1; background: #fffefaed; backdrop-filter: blur(16px); }
@@ -224,7 +225,7 @@ html[data-theme="dark"] body { color: #e7ebe3; background: #111712; }
 .app-shell[data-theme="dark"] .stat-divider, .app-shell[data-theme="dark"] .empty-note, .app-shell[data-theme="dark"] .exercise-notes, .app-shell[data-theme="dark"] .set-entry-form { border-color: #303c31; }
 .app-shell[data-theme="dark"] .empty-note, .app-shell[data-theme="dark"] .stat span, .app-shell[data-theme="dark"] .coming-soon, .app-shell[data-theme="dark"] .footer-note, .app-shell[data-theme="dark"] .load-hint, .app-shell[data-theme="dark"] .recent-set-hint { color: #9ba596; }
 .app-shell[data-theme="dark"] .privacy-note, .app-shell[data-theme="dark"] .load-explainer, .app-shell[data-theme="dark"] .workout-message { color: #c5d6bd; background: #243326; }
-.app-shell[data-theme="dark"] .privacy-note strong, .app-shell[data-theme="dark"] .load-explainer strong { color: #e0ead9; }
+.app-shell[data-theme="dark"] .privacy-link, .app-shell[data-theme="dark"] .privacy-note strong, .app-shell[data-theme="dark"] .load-explainer strong { color: #e0ead9; }
 .app-shell[data-theme="dark"] .theme-toggle, .app-shell[data-theme="dark"] .profile-button, .app-shell[data-theme="dark"] .modal-close { border-color: #3b493d; color: #c7d7c1; background: transparent; }
 .app-shell[data-theme="dark"] .search-field, .app-shell[data-theme="dark"] .unit-selector select, .app-shell[data-theme="dark"] .form-label input, .app-shell[data-theme="dark"] .form-label select, .app-shell[data-theme="dark"] .form-label textarea, .app-shell[data-theme="dark"] .set-entry-form input, .app-shell[data-theme="dark"] .edit-set-fields input { border-color: #3a473b; color: #e7ebe3; background: #121913; }
 .app-shell[data-theme="dark"] .search-field input { color: #e7ebe3; }

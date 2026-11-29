@@ -124,6 +124,33 @@ describe('WorkoutRepository', () => {
     expect(set.id).toBeTruthy()
   })
 
+  it.each(['save', 'update'] as const)('does not leave a set behind when %s races with removing its exercise', async (operation) => {
+    await repository.saveExercise(exercise)
+    await repository.saveWorkout(workout)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    const draft = { workoutExerciseId: entry.id, order: 0, reps: 5 }
+    const previous = operation === 'update' ? await repository.saveSet(draft) : undefined
+    const write = previous ? repository.updateSet({ ...previous, reps: 6 }) : repository.saveSet(draft)
+
+    await Promise.all([write, repository.removeWorkoutExercise(entry.id)])
+
+    expect(await repository.listWorkoutExercises(workout.id)).toEqual([])
+    expect(await repository.listSets(entry.id)).toEqual([])
+  })
+
+  it('does not leave a workout exercise behind when adding it races with deleting its workout', async () => {
+    await repository.saveExercise(exercise)
+    await repository.saveWorkout(workout)
+
+    await Promise.all([
+      repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 }),
+      repository.deleteWorkout(workout.id),
+    ])
+
+    expect(await repository.getWorkout(workout.id)).toBeUndefined()
+    expect(await repository.listWorkoutExercises(workout.id)).toEqual([])
+  })
+
   it('preserves saved preferences when seeding starter exercises', async () => {
     await repository.saveLoadUnit('lb')
     await repository.saveTheme('dark')
@@ -306,6 +333,24 @@ describe('WorkoutRepository', () => {
     expect((await repository.exportBackup()).data).toEqual(before)
   })
 
+  it.each(['workout exercise', 'set'] as const)('rejects moving an existing %s to a different parent during merge', async (kind) => {
+    const other = { ...workout, id: 'other-workout', completedAt: timestamp }
+    await repository.saveWorkout(workout)
+    await repository.saveWorkout(other)
+    await repository.saveExercise(exercise)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    const otherEntry = await repository.addExerciseToWorkout({ workoutId: other.id, exerciseId: exercise.id, order: 0 })
+    const set = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 8 })
+    const before = (await repository.exportBackup()).data
+    const change = kind === 'workout exercise'
+      ? { workoutExercises: [{ ...entry, workoutId: other.id }] }
+      : { sets: [{ ...set, workoutExerciseId: otherEntry.id }] }
+    const incoming = makeBackup({ ...change, exercises: [{ ...exercise, name: 'Unrelated update' }] })
+
+    await expect(repository.importBackup(incoming, 'merge')).rejects.toThrow(new RegExp(`${kind}.*cannot move`, 'i'))
+    expect((await repository.exportBackup()).data).toEqual(before)
+  })
+
   it('validates incoming sets against existing snapshots during merge', async () => {
     await repository.saveWorkout(workout)
     await repository.saveExercise(exercise)
@@ -313,6 +358,12 @@ describe('WorkoutRepository', () => {
     const set = { id: 'incoming', workoutExerciseId: entry.id, order: 0, reps: 4, createdAt: timestamp, updatedAt: timestamp }
     await repository.importBackup(makeBackup({ sets: [set] }), 'merge')
     expect(await repository.listSets(entry.id)).toEqual([set])
+
+    const updatedSet = { ...set, reps: 6 }
+    const updatedEntry = { ...entry, notes: 'Same workout' }
+    await repository.importBackup(makeBackup({ workoutExercises: [updatedEntry], sets: [updatedSet] }), 'merge')
+    expect(await repository.listWorkoutExercises(workout.id)).toEqual([updatedEntry])
+    expect(await repository.listSets(entry.id)).toEqual([updatedSet])
 
     const before = (await repository.exportBackup()).data
     await expect(repository.importBackup(makeBackup({

@@ -638,8 +638,8 @@ describe('WorkoutLogger', () => {
       cleanup()
       await mountLogger()
 
-      expect(await screen.findByLabelText(/workout name/i)).toHaveValue('Early morning workout')
-      expect(workout.name).toBe('Early morning workout')
+      expect(await screen.findByLabelText(/workout name/i)).toHaveValue('Morning workout')
+      expect(workout.name).toBe('Morning workout')
     })
   })
 

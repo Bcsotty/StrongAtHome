@@ -109,6 +109,8 @@ export interface SetEntry {
   /** Applied rest duration after this set; forms may leave it blank to inherit the exercise/app default. */
   restSecondsAfter?: number
   notes?: string
+  /** Defined when the user checks the set as done (logged); undefined for a planned row in an in-progress workout, which may be blank or partial. */
+  completedAt?: string
   createdAt: string
   updatedAt: string
 }
@@ -164,7 +166,7 @@ export interface BackupData {
 
 export interface BackupFile {
   app: 'strong-at-home'
-  formatVersion: 1 | 2
+  formatVersion: 1 | 2 | 3
   exportedAt: string
   data: BackupData
 }
@@ -195,4 +197,6 @@ export interface SetEntryDraft {
   loadAdjustmentKg?: number
   restSecondsAfter?: number
   notes?: string
+  /** Defined when the user checks the set as done (logged); undefined for a planned row in an in-progress workout, which may be blank or partial. */
+  completedAt?: string
 }

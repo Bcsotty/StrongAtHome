@@ -207,8 +207,9 @@ const recordStores = ['exercises', 'workouts', 'workoutExercises', 'sets', 'temp
 export function assertValidBackup(value: unknown): asserts value is BackupFileInput {
   checkObject(value, 'Backup')
   if (value.app !== 'strong-at-home') fail('Backup', 'This is not a strong-at-home backup.')
-  if (value.formatVersion !== 1 && value.formatVersion !== 2) {
-    fail('Backup', 'Unsupported format version. Expected version 1 or 2.')
+  const { formatVersion } = value
+  if (formatVersion !== 1 && formatVersion !== 2 && formatVersion !== 3) {
+    fail('Backup', 'Unsupported format version. Expected version 1, 2, or 3.')
   }
   timestamp(value.exportedAt, 'exportedAt')
   const entries = new Map<string, WorkoutExercise>()
@@ -226,17 +227,17 @@ export function assertValidBackup(value: unknown): asserts value is BackupFileIn
       const record = checkRecord<SetEntry>(set, path, {
         ...timestamps, id, workoutExerciseId: id, order: number,
         reps: optional(number), durationSeconds: optional(number), loadAdjustmentKg: optional(number),
-        restSecondsAfter: optional(number), notes,
+        restSecondsAfter: optional(number), notes, completedAt: optional(timestamp),
       })
       // A partial merge backup may refer to a snapshot that only exists in the destination.
       const mode = entries.get(record.workoutExerciseId)?.measurementModeSnapshot
         ?? (record.durationSeconds !== undefined
           ? (record.loadAdjustmentKg === undefined ? 'time' : 'time-load')
           : (record.loadAdjustmentKg === undefined ? 'reps' : 'reps-load'))
-      validateIssues(path, validateSetEntry(record, mode))
+      validateIssues(path, validateSetEntry(normalizeSetCompletion(record, formatVersion), mode))
     }),
     templates: templateCheck(),
-    templateFolders: value.formatVersion === 1 ? optional(checkTemplateFolders) : checkTemplateFolders,
+    templateFolders: formatVersion === 1 ? optional(checkTemplateFolders) : checkTemplateFolders,
     preferences: checkPreferences,
   })
   // Known arrays are size-checked before walking unrecognized fields.
@@ -250,9 +251,15 @@ export function assertValidBackup(value: unknown): asserts value is BackupFileIn
   }
 }
 
+function normalizeSetCompletion(set: SetEntry, version: BackupFileInput['formatVersion']): SetEntry {
+  return version !== 3 && set.completedAt === undefined ? { ...set, completedAt: set.createdAt } : set
+}
+
 export function normalizeBackup(value: unknown): BackupFile {
   assertValidBackup(value)
-  return { ...value, data: { ...value.data, templateFolders: value.data.templateFolders ?? [] } }
+  const { data, formatVersion } = value
+  const sets = formatVersion === 3 ? data.sets : data.sets.map((set) => normalizeSetCompletion(set, formatVersion))
+  return { ...value, data: { ...data, sets, templateFolders: data.templateFolders ?? [] } }
 }
 
 export function serializeBackup(backup: BackupFileInput): string {
@@ -368,6 +375,7 @@ export function buildWorkoutCsv(data: BackupData, unit: LoadUnit): string {
     const date = localDateLabel(new Date(workout.startedAt))
     for (const entry of (entries.get(workout.id) ?? []).sort(order)) {
       for (const set of (sets.get(entry.id) ?? []).sort(order)) {
+        if (set.completedAt === undefined) continue
         const load = set.loadAdjustmentKg === undefined ? undefined : Number(fromKilograms(set.loadAdjustmentKg, unit).toFixed(2))
         rows.push([
           date, workout.name, workout.startedAt, workout.completedAt, entry.exerciseNameSnapshot,

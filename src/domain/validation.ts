@@ -194,12 +194,18 @@ export function validateSetEntry(draft: SetEntryDraft, mode: MeasurementMode): s
   if (!isNonEmpty(draft.workoutExerciseId)) issues.push('Workout exercise is required.')
   checkWholeNumber(issues, draft.order, 0, MAX_ORDER,
     'Set order must be a non-negative integer.', `Set order must be at most ${MAX_ORDER}.`)
-  if (usesReps) checkWholeNumber(issues, draft.reps, 1, MAX_REPS,
-    'Enter a whole-number rep count greater than zero.', `Enter a rep count of at most ${MAX_REPS}.`)
-  else if (draft.reps !== undefined) issues.push('This exercise does not use repetitions.')
-  if (usesTime) checkWholeNumber(issues, draft.durationSeconds, 1, MAX_DURATION_SECONDS,
-    'Enter a duration in whole seconds greater than zero.', `Enter a duration of at most ${MAX_DURATION_SECONDS} seconds.`)
-  else if (draft.durationSeconds !== undefined) issues.push('This exercise does not use duration.')
+  const completed = draft.completedAt !== undefined
+  if (completed && (typeof draft.completedAt !== 'string' || !isTimestamp(draft.completedAt))) {
+    issues.push('Set completion timestamp must be a valid date.')
+  }
+  if (usesReps) {
+    if (completed || draft.reps !== undefined) checkWholeNumber(issues, draft.reps, 1, MAX_REPS,
+      'Enter a whole-number rep count greater than zero.', `Enter a rep count of at most ${MAX_REPS}.`)
+  } else if (draft.reps !== undefined) issues.push('This exercise does not use repetitions.')
+  if (usesTime) {
+    if (completed || draft.durationSeconds !== undefined) checkWholeNumber(issues, draft.durationSeconds, 1, MAX_DURATION_SECONDS,
+      'Enter a duration in whole seconds greater than zero.', `Enter a duration of at most ${MAX_DURATION_SECONDS} seconds.`)
+  } else if (draft.durationSeconds !== undefined) issues.push('This exercise does not use duration.')
   if (!usesLoad && draft.loadAdjustmentKg !== undefined) issues.push('This exercise does not use a load adjustment.')
   checkLoad(issues, draft.loadAdjustmentKg, 'Load adjustment', 'Load adjustment must be a finite number.')
   if (draft.restSecondsAfter !== undefined) checkWholeNumber(issues, draft.restSecondsAfter, 0, MAX_REST_SECONDS,

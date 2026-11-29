@@ -201,7 +201,8 @@ export class WorkoutRepository {
       else entriesByWorkout.set(entry.workoutId, [entry])
     }
     const setCounts = new Map<string, number>()
-    for (const { workoutExerciseId } of sets) {
+    for (const { workoutExerciseId, completedAt } of sets) {
+      if (completedAt === undefined) continue
       setCounts.set(workoutExerciseId, (setCounts.get(workoutExerciseId) ?? 0) + 1)
     }
     return workouts.filter((workout) => workout.completedAt !== undefined).sort(newestCompletionFirst).map((workout) => {
@@ -228,7 +229,9 @@ export class WorkoutRepository {
     const setsIndex = tx.objectStore('sets').index('by-workout-exercise')
     const [exercises] = await Promise.all([
       Promise.all(entries.sort(compareOrder).map(async (entry) => ({
-        entry, sets: (await setsIndex.getAll(entry.id)).sort(compareOrder),
+        entry, sets: (await setsIndex.getAll(entry.id))
+          .filter((set) => workout.completedAt === undefined || set.completedAt !== undefined)
+          .sort(compareOrder),
       }))),
       tx.done,
     ])
@@ -244,7 +247,8 @@ export class WorkoutRepository {
       Promise.all(entries.map(async (entry): Promise<ExerciseHistorySession | undefined> => {
         const workout = await workouts.get(entry.workoutId)
         if (workout?.completedAt === undefined) return undefined
-        return { workout, entry, sets: (await setsIndex.getAll(entry.id)).sort(compareOrder) }
+        const sets = (await setsIndex.getAll(entry.id)).filter((set) => set.completedAt !== undefined)
+        return { workout, entry, sets: sets.sort(compareOrder) }
       })),
       tx.done,
     ])
@@ -269,7 +273,7 @@ export class WorkoutRepository {
       tx.done,
     ])
     return {
-      app: 'strong-at-home', formatVersion: 2, exportedAt: nowIso(),
+      app: 'strong-at-home', formatVersion: 3, exportedAt: nowIso(),
       data: { exercises, workouts, workoutExercises, sets, templates, templateFolders, ...(preferences && { preferences }) },
     }
   }
@@ -314,6 +318,9 @@ export class WorkoutRepository {
       for (const set of sets.values()) {
         const entry = entries.get(set.workoutExerciseId)
         if (!entry) throw new Error(`Workout exercise "${set.workoutExerciseId}" not found for set "${set.id}".`)
+        if (set.completedAt === undefined && workouts.get(entry.workoutId)?.completedAt !== undefined) {
+          throw new Error(`Set "${set.id}" in a completed workout must be marked complete.`)
+        }
         assertValid(set, (record) => validateSetEntry(record, entry.measurementModeSnapshot))
       }
 
@@ -524,6 +531,7 @@ export class WorkoutRepository {
       const workout = await db.get('workouts', entry.workoutId)
       if (!workout?.completedAt) continue
       for (const set of await this.listSets(entry.id)) {
+        if (set.completedAt === undefined) continue
         bests.completedSetCount = (bests.completedSetCount ?? 0) + 1
         if (set.reps !== undefined) bests.totalReps = (bests.totalReps ?? 0) + set.reps
         if (set.durationSeconds !== undefined) bests.totalDurationSeconds = (bests.totalDurationSeconds ?? 0) + set.durationSeconds
@@ -653,27 +661,24 @@ export class WorkoutRepository {
     await tx.done
   }
 
-  private async writeSet(draft: SetEntryDraft, buildEntry: () => SetEntry): Promise<SetEntry> {
+  private async writeSet(entry: SetEntry): Promise<SetEntry> {
     const tx = (await this.database()).transaction(['workoutExercises', 'sets'], 'readwrite')
     const done = tx.done
     void done.catch(() => {})
-    const workoutExercise = await tx.objectStore('workoutExercises').get(draft.workoutExerciseId)
+    const workoutExercise = await tx.objectStore('workoutExercises').get(entry.workoutExerciseId)
     if (!workoutExercise) throw new Error('Workout exercise not found.')
-    assertValid(draft, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
-    const entry = buildEntry()
+    assertValid(entry, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
     await Promise.all([tx.objectStore('sets').put(entry), done])
     return entry
   }
 
   async saveSet(draft: SetEntryDraft): Promise<SetEntry> {
-    return this.writeSet(draft, () => {
-      const timestamp = nowIso()
-      return { ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp }
-    })
+    const timestamp = nowIso()
+    return this.writeSet({ ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp, completedAt: draft.completedAt ?? timestamp })
   }
 
   async updateSet(entry: SetEntry): Promise<void> {
-    await this.writeSet(entry, () => ({ ...entry, updatedAt: nowIso() }))
+    await this.writeSet({ ...entry, updatedAt: nowIso() })
   }
 
   async listSets(workoutExerciseId: string): Promise<SetEntry[]> {
@@ -741,7 +746,7 @@ export class WorkoutRepository {
     const completedEntries = await Promise.all(workoutExercises.map(async (entry) => {
       const workout = await db.get('workouts', entry.workoutId)
       if (!workout?.completedAt) return []
-      return this.listSets(entry.id)
+      return (await this.listSets(entry.id)).filter((set) => set.completedAt !== undefined)
     }))
     return completedEntries.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
   }

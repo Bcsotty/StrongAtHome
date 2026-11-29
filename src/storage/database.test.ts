@@ -4,6 +4,12 @@ import { closeWorkoutDatabase, openWorkoutDatabase } from './database'
 import { WorkoutRepository } from './repository'
 
 const databaseNames: string[] = []
+const legacySet = {
+  id: 'legacy', workoutExerciseId: 'entry', order: 0, reps: 5,
+  createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:01:00.000Z',
+}
+const secondLegacySet = { ...legacySet, id: 'second', order: 1, createdAt: legacySet.updatedAt }
+const alreadyCompletedSet = { ...legacySet, id: 'marked', order: 2, completedAt: legacySet.updatedAt }
 
 async function createLegacyDatabase(equipment: string, version = 1): Promise<string> {
   const name = `migration-test-${crypto.randomUUID()}`
@@ -29,7 +35,15 @@ async function createLegacyDatabase(equipment: string, version = 1): Promise<str
       const workoutExercises = db.createObjectStore('workoutExercises', { keyPath: 'id' })
       workoutExercises.createIndex('by-workout', 'workoutId')
       workoutExercises.createIndex('by-exercise', 'exerciseId')
-      db.createObjectStore('sets', { keyPath: 'id' }).createIndex('by-workout-exercise', 'workoutExerciseId')
+      const sets = db.createObjectStore('sets', { keyPath: 'id' })
+      sets.createIndex('by-workout-exercise', 'workoutExerciseId')
+      if (version >= 4) {
+        db.createObjectStore('templateFolders', { keyPath: 'id' }).createIndex('by-order', 'order')
+        workouts.createIndex('by-template', 'templateId')
+        sets.add(legacySet)
+        sets.add(secondLegacySet)
+        sets.add(alreadyCompletedSet)
+      }
       db.createObjectStore('preferences', { keyPath: 'id' })
       exercises.add({
         id: 'legacy-exercise',
@@ -63,11 +77,21 @@ afterEach(async () => {
 })
 
 describe('IndexedDB schema migration', () => {
+  it('backfills each missing set completion timestamp when upgrading from v4', async () => {
+    const name = await createLegacyDatabase('Bodyweight', 4)
+    const db = await openWorkoutDatabase(name)
+
+    expect(await db.get('sets', legacySet.id)).toEqual({ ...legacySet, completedAt: legacySet.createdAt })
+    expect(await db.get('sets', secondLegacySet.id)).toEqual({ ...secondLegacySet, completedAt: secondLegacySet.createdAt })
+    expect(await db.get('sets', alreadyCompletedSet.id)).toEqual(alreadyCompletedSet)
+    expect(db.version).toBe(5)
+  })
+
   it('upgrades v3 with folders and a template workout index without losing records', async () => {
     const name = await createLegacyDatabase('Bodyweight', 3)
     const db = await openWorkoutDatabase(name)
 
-    expect(db.version).toBe(4)
+    expect(db.version).toBe(5)
     expect(await db.get('exercises', 'legacy-exercise')).toMatchObject({ name: 'Legacy movement' })
     expect(await db.get('templates', 'legacy-template')).toMatchObject({ name: 'Legacy template' })
     const workout = await db.get('workouts', 'legacy-workout')

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { addExercise, benchPress, logRepsSet, startEmptyWorkout } from './helpers'
+import { resumeWorkout, addExercise, benchPress, logRepsSet, startEmptyWorkout } from './helpers'
 
 test('the app shell loads offline and an in-progress workout survives an offline reload', async ({ context, page }) => {
   await page.goto('/')
@@ -20,7 +20,6 @@ test('the app shell loads offline and an in-progress workout survives an offline
   await logRepsSet(page, benchPress, { reps: '10' }, 1)
 
   await page.reload()
-  await page.getByRole('button', { name: 'Start or resume workout' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: /Let’s get to it/ })).toBeVisible()
+  await resumeWorkout(page)
   await expect(page.getByRole('list', { name: `Sets for ${benchPress}` }).getByRole('listitem')).toHaveCount(1)
 })

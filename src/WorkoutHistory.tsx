@@ -10,7 +10,8 @@ import type {
   WorkoutExercise,
   WorkoutSummary,
 } from './domain/types'
-import { formatLoad, fromKilograms, toKilograms } from './domain/units'
+import { formatLoad } from './domain/units'
+import { formatLoadInput, parseLoadInput } from './domain/loadInput'
 import { DomainValidationError } from './domain/validation'
 import { useConfirm } from './ConfirmDialog'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
@@ -191,10 +192,6 @@ function SetValues({ set, mode, unit }: { set: SetEntry; mode: MeasurementMode; 
   )
 }
 
-function roundedLoadText(valueKg: number | undefined, unit: LoadUnit): string {
-  return valueKg === undefined ? '' : Number(fromKilograms(valueKg, unit).toFixed(2)).toString()
-}
-
 function SetEditor({ set, mode, unit, busy, error, onSave, onCancel }: {
   set: SetEntry
   mode: MeasurementMode
@@ -204,7 +201,7 @@ function SetEditor({ set, mode, unit, busy, error, onSave, onCancel }: {
   onSave: (next: SetEntry) => void
   onCancel: () => void
 }) {
-  const initialLoad = roundedLoadText(set.loadAdjustmentKg, unit)
+  const initialLoad = formatLoadInput(set.loadAdjustmentKg, unit)
   const [reps, setReps] = useState(set.reps?.toString() ?? '')
   const [duration, setDuration] = useState(set.durationSeconds?.toString() ?? '')
   const [load, setLoad] = useState(initialLoad)
@@ -213,18 +210,13 @@ function SetEditor({ set, mode, unit, busy, error, onSave, onCancel }: {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const rawLoad = load.trim()
     const rawRest = rest.trim()
-    let loadAdjustmentKg: number | undefined
-    if (usesLoad(mode) && rawLoad !== '') {
-      // Keep the stored kilograms untouched unless the user actually changed the displayed value.
-      loadAdjustmentKg = rawLoad === initialLoad ? set.loadAdjustmentKg : toKilograms(Number(rawLoad), unit)
-    }
     onSave({
       ...set,
       reps: usesReps(mode) ? Number(reps) : undefined,
       durationSeconds: usesTime(mode) ? Number(duration) : undefined,
-      loadAdjustmentKg,
+      // Keeps the stored kilograms untouched unless the user actually changed the displayed value.
+      loadAdjustmentKg: usesLoad(mode) ? parseLoadInput(load, initialLoad, set.loadAdjustmentKg, unit) : undefined,
       restSecondsAfter: rawRest === '' ? undefined : Number(rawRest),
       notes: notes.trim() || undefined,
     })
@@ -277,12 +269,13 @@ function WorkoutDetailView({ repository, workoutId, backLabel: backText, onBack,
     setFormError('')
     try {
       await action()
-      setRefreshKey((key) => key + 1)
       return true
     } catch (reason) {
       report(errorMessage(reason, fallback))
       return false
     } finally {
+      // Refresh even after a failure: a partly applied write must never leave a stale view.
+      setRefreshKey((key) => key + 1)
       setBusy(false)
     }
   }
@@ -335,13 +328,7 @@ function WorkoutDetailView({ repository, workoutId, backLabel: backText, onBack,
 
   async function deleteSet(entry: WorkoutExercise, set: SetEntry, position: number) {
     if (!await confirm({ title: `Delete set ${position + 1} of ${entry.exerciseNameSnapshot}?`, message: 'This cannot be undone.', confirmLabel: 'Delete set', destructive: true })) return
-    await perform(async () => {
-      await repository.deleteSet(set.id)
-      const remaining = await repository.listSets(entry.id)
-      for (const [index, item] of remaining.entries()) {
-        if (item.order !== index) await repository.updateSet({ ...item, order: index })
-      }
-    }, 'Could not delete this set. Please try again.', setActionError)
+    await perform(async () => { await repository.deleteSetAndRenumber(set.id) }, 'Could not delete this set. Please try again.', setActionError)
   }
 
   async function deleteWorkout() {

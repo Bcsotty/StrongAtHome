@@ -48,6 +48,13 @@ function mergePreferences(existing?: AppPreferences, incoming?: AppPreferences):
   }
 }
 
+// Backups may legitimately carry legacy rest defaults above the current limit; clamp on write so
+// the Settings and Logger inputs can always re-save the stored value.
+function clampRestPreference(preferences?: AppPreferences): AppPreferences | undefined {
+  if (preferences?.defaultRestSeconds === undefined || preferences.defaultRestSeconds <= MAX_DEFAULT_REST_SECONDS) return preferences
+  return { ...preferences, defaultRestSeconds: MAX_DEFAULT_REST_SECONDS }
+}
+
 const compareOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
 
 function completionSortTime(workout: Workout): number {
@@ -279,7 +286,7 @@ export class WorkoutRepository {
       const sets = recordsById(existingSets, data.sets, {
         parentKey: 'workoutExerciseId', label: 'set', parentLabel: 'workout exercise',
       })
-      const preferences = mode === 'merge' ? mergePreferences(existingPreferences, data.preferences) : data.preferences
+      const preferences = clampRestPreference(mode === 'merge' ? mergePreferences(existingPreferences, data.preferences) : data.preferences)
 
       let activeCount = 0
       for (const workout of workouts.values()) {
@@ -601,6 +608,33 @@ export class WorkoutRepository {
 
   async deleteSet(id: string): Promise<void> {
     await (await this.database()).delete('sets', id)
+  }
+
+  /** Deletes a set and renumbers its siblings to 0..n-1 atomically; returns the remaining sets in order. */
+  async deleteSetAndRenumber(id: string): Promise<SetEntry[]> {
+    const tx = (await this.database()).transaction('sets', 'readwrite')
+    const done = tx.done
+    void done.catch(() => {})
+    try {
+      const store = tx.store
+      const target = await store.get(id)
+      if (!target) throw new Error('Set not found. It may already have been deleted.')
+      await store.delete(id)
+      const siblings = (await store.index('by-workout-exercise').getAll(target.workoutExerciseId)).sort(compareOrder)
+      const timestamp = nowIso()
+      const renumbered = siblings.map((set, order) => set.order === order ? set : { ...set, order, updatedAt: timestamp })
+      await Promise.all(renumbered.filter((set, index) => set !== siblings[index]).map((set) => store.put(set)))
+      await done
+      return renumbered
+    } catch (error) {
+      try {
+        tx.abort()
+      } catch {
+        // IndexedDB may already have aborted on a failed request.
+      }
+      await done.catch(() => {})
+      throw error
+    }
   }
 
   async getPreferences(): Promise<AppPreferences> {

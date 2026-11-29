@@ -124,6 +124,40 @@ describe('WorkoutRepository', () => {
     expect(set.id).toBeTruthy()
   })
 
+  it('deletes a set and renumbers only its siblings to 0..n-1 in one call', async () => {
+    await repository.saveExercise(exercise)
+    await repository.saveWorkout(workout)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    await repository.saveExercise({ ...exercise, id: 'exercise-2', name: 'Row' })
+    const other = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: 'exercise-2', order: 1 })
+    const [first, middle, last] = [
+      await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5 }),
+      await repository.saveSet({ workoutExerciseId: entry.id, order: 1, reps: 6 }),
+      await repository.saveSet({ workoutExerciseId: entry.id, order: 2, reps: 7 }),
+    ]
+    const untouched = await repository.saveSet({ workoutExerciseId: other.id, order: 4, reps: 9 })
+
+    const remaining = await repository.deleteSetAndRenumber(middle.id)
+
+    expect(remaining.map(({ id, order }) => [id, order])).toEqual([[first.id, 0], [last.id, 1]])
+    expect(await repository.listSets(entry.id)).toEqual(remaining)
+    expect(remaining[1].updatedAt >= last.updatedAt).toBe(true)
+    expect(await repository.listSets(other.id)).toEqual([untouched])
+  })
+
+  it('leaves the data unchanged and throws when deleting a set that does not exist', async () => {
+    await repository.saveExercise(exercise)
+    await repository.saveWorkout(workout)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5 })
+    await repository.saveSet({ workoutExerciseId: entry.id, order: 2, reps: 6 })
+    const before = await repository.listSets(entry.id)
+
+    await expect(repository.deleteSetAndRenumber('missing-set')).rejects.toThrow(/set.*not found/i)
+
+    expect(await repository.listSets(entry.id)).toEqual(before)
+  })
+
   it.each(['save', 'update'] as const)('does not leave a set behind when %s races with removing its exercise', async (operation) => {
     await repository.saveExercise(exercise)
     await repository.saveWorkout(workout)
@@ -178,18 +212,26 @@ describe('WorkoutRepository', () => {
     })
   })
 
-  it('still imports and exports legacy backups with a default rest of 86400 seconds', async () => {
+  it.each(['replace', 'merge'] as const)('still parses legacy backups with a default rest of 86400 seconds and clamps it to 3600 on %s import', async (mode) => {
     const legacy = makeBackup({ preferences: { id: 'app', loadUnit: 'kg', defaultRestSeconds: 86_400 } })
     const parsed = parseBackup(serializeBackup(legacy))
     if (!parsed.ok) throw new Error(parsed.error)
 
-    await repository.importBackup(parsed.backup, 'replace')
+    await repository.importBackup(parsed.backup, mode)
 
-    expect((await repository.getPreferences()).defaultRestSeconds).toBe(86_400)
+    expect((await repository.getPreferences()).defaultRestSeconds).toBe(3600)
+    await expect(repository.saveDefaultRestSeconds(75)).resolves.toBeUndefined()
+    await repository.saveDefaultRestSeconds(3600)
     expect(parseBackup(serializeBackup(await repository.exportBackup()))).toMatchObject({
       ok: true,
-      backup: { data: { preferences: legacy.data.preferences } },
+      backup: { data: { preferences: { loadUnit: 'kg', defaultRestSeconds: 3600 } } },
     })
+  })
+
+  it('keeps an in-range default rest unchanged on import', async () => {
+    await repository.importBackup(makeBackup({ preferences: { id: 'app', loadUnit: 'kg', defaultRestSeconds: 120 } }), 'replace')
+
+    expect((await repository.getPreferences()).defaultRestSeconds).toBe(120)
   })
 
   it('preserves saved preferences when seeding starter exercises', async () => {

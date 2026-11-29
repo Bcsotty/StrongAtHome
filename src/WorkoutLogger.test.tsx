@@ -523,4 +523,139 @@ describe('WorkoutLogger', () => {
     await waitFor(async () => expect(await repository.listTemplates()).toHaveLength(0))
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Saved templates' })).toBeNull())
   })
+
+  describe('in pounds', () => {
+    async function seedLbSet() {
+      databaseName = `workout-ui-${Date.now()}-${Math.random()}`
+      repository = new WorkoutRepository(databaseName)
+      await repository.ensureStarterExercises()
+      await repository.saveLoadUnit('lb')
+      const workout = await repository.startOrResumeWorkout()
+      const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: 'starter-barbell-bench-press', order: 0 })
+      const set = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5, loadAdjustmentKg: 20 })
+      await mountLogger()
+      return set
+    }
+
+    it('shows a stored load rounded to two decimals and keeps the exact kilograms when only reps are edited', async () => {
+      const set = await seedLbSet()
+
+      fireEvent.click(await screen.findByRole('button', { name: /edit set 1/i }))
+      const editGroup = await screen.findByRole('group', { name: 'Edit set 1 of Barbell bench press' })
+      expect(within(editGroup).getByLabelText(/^load/i)).toHaveValue(44.09)
+      fireEvent.change(within(editGroup).getByLabelText(/^reps/i), { target: { value: '9' } })
+      fireEvent.click(within(editGroup).getByRole('button', { name: 'Save' }))
+
+      await waitFor(async () => expect((await repository.listSets(set.workoutExerciseId))[0].reps).toBe(9))
+      expect((await repository.listSets(set.workoutExerciseId))[0].loadAdjustmentKg).toBe(20)
+    })
+
+    it('converts the load again when the edited load text changes', async () => {
+      const set = await seedLbSet()
+
+      fireEvent.click(await screen.findByRole('button', { name: /edit set 1/i }))
+      const editGroup = await screen.findByRole('group', { name: 'Edit set 1 of Barbell bench press' })
+      fireEvent.change(within(editGroup).getByLabelText(/^load/i), { target: { value: '50' } })
+      fireEvent.click(within(editGroup).getByRole('button', { name: 'Save' }))
+
+      await waitFor(async () => expect((await repository.listSets(set.workoutExerciseId))[0].loadAdjustmentKg).not.toBe(20))
+      expect((await repository.listSets(set.workoutExerciseId))[0].loadAdjustmentKg).toBeCloseTo(22.679618, 5)
+    })
+
+    it('rounds a template prefill to two decimals', async () => {
+      databaseName = `workout-ui-${Date.now()}-${Math.random()}`
+      repository = new WorkoutRepository(databaseName)
+      await repository.ensureStarterExercises()
+      await repository.saveLoadUnit('lb')
+      const stamp = new Date().toISOString()
+      await repository.saveTemplate({
+        id: 'template-bench', name: 'Bench', createdAt: stamp, updatedAt: stamp,
+        exercises: [{
+          id: 'template-exercise-bench', exerciseId: 'starter-barbell-bench-press', order: 0, exerciseNameSnapshot: 'Barbell bench press',
+          measurementModeSnapshot: 'reps-load', targetSets: [{ reps: 5, loadAdjustmentKg: 20 }, { reps: 5, loadAdjustmentKg: 20 }],
+        }],
+      })
+      await mountLogger()
+
+      fireEvent.change(await screen.findByRole('combobox', { name: /choose workout template/i }), { target: { value: 'template-bench' } })
+      fireEvent.click(screen.getByRole('button', { name: /start from template/i }))
+      expect(await findField('Barbell bench press', fieldLabels.load)).toHaveValue(44.09)
+
+      fireEvent.click(screen.getByRole('button', { name: /add set 1/i }))
+      await waitFor(async () => expect((await repository.listSets((await repository.listWorkoutExercises((await repository.getActiveWorkout())!.id))[0].id))).toHaveLength(1))
+      expect(await findField('Barbell bench press', fieldLabels.load)).toHaveValue(44.09)
+    })
+  })
+
+  describe('deleting and reordering', () => {
+    async function logSquatSets(count: number) {
+      await renderLogger()
+      await startSession()
+      await addExercise('starter-bodyweight-squat')
+      const entryId = async () => (await repository.listWorkoutExercises((await repository.listWorkouts())[0].id))[0].id
+      for (let index = 0; index < count; index++) {
+        await logSquatSet(String(10 + index))
+        await waitFor(async () => expect(await repository.listSets(await entryId())).toHaveLength(index + 1))
+        await screen.findByRole('button', { name: new RegExp(`add set ${index + 2}`, 'i') })
+      }
+      return entryId
+    }
+
+    const confirmDialog = async (name: RegExp, button: string) =>
+      fireEvent.click(within(await screen.findByRole('dialog', { name })).getByRole('button', { name: button }))
+
+    it('renumbers the remaining sets when the middle one is deleted', async () => {
+      const entryId = await logSquatSets(3)
+
+      fireEvent.click(screen.getByRole('button', { name: /delete set 2/i }))
+      await confirmDialog(/remove this set/i, 'Remove set')
+
+      await waitFor(async () => expect(await repository.listSets(await entryId())).toHaveLength(2))
+      expect((await repository.listSets(await entryId())).map(({ order, reps }) => [order, reps])).toEqual([[0, 10], [1, 12]])
+      const list = screen.getByRole('list', { name: 'Sets for Bodyweight squat' })
+      expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        expect.stringMatching(/^1.*10/), expect.stringMatching(/^2.*12/),
+      ])
+      expect(screen.getByRole('button', { name: /delete set 2/i })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /delete set 3/i })).toBeNull()
+    })
+
+    it('shows the failure reason when a set cannot be removed', async () => {
+      await logSquatSets(1)
+      vi.spyOn(repository, 'deleteSetAndRenumber').mockRejectedValue(new Error('Set could not be found.'))
+
+      fireEvent.click(screen.getByRole('button', { name: /delete set 1/i }))
+      await confirmDialog(/remove this set/i, 'Remove set')
+
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Set could not be found.'))
+    })
+
+    it('falls back to a fixed message when a set removal fails with a non-Error', async () => {
+      await logSquatSets(1)
+      vi.spyOn(repository, 'deleteSetAndRenumber').mockRejectedValue('nope')
+
+      fireEvent.click(screen.getByRole('button', { name: /delete set 1/i }))
+      await confirmDialog(/remove this set/i, 'Remove set')
+
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Could not remove this set.'))
+    })
+
+    it('shows the failure reason when an exercise cannot be removed or moved', async () => {
+      await renderLogger()
+      await startSession()
+      await addExercise('starter-bodyweight-squat')
+      await findField('Bodyweight squat', fieldLabels.reps)
+      await addExercise('starter-plank')
+      await findField('Plank', fieldLabels.seconds)
+
+      vi.spyOn(repository, 'reorderWorkoutExercises').mockRejectedValueOnce(new Error('Reorder was rejected.'))
+      fireEvent.click(screen.getByRole('button', { name: 'Move Bodyweight squat down' }))
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Reorder was rejected.'))
+
+      vi.spyOn(repository, 'removeWorkoutExercise').mockRejectedValueOnce(new Error('Remove was rejected.'))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Plank' }))
+      await confirmDialog(/remove plank/i, 'Remove exercise')
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Remove was rejected.'))
+    })
+  })
 })

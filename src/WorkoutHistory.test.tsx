@@ -182,6 +182,20 @@ describe('WorkoutHistory', () => {
     expect(saved).toMatchObject({ reps: 12, loadAdjustmentKg: -15, notes: 'Easier', restSecondsAfter: 90 })
   })
 
+  it('shows a rounded load in pounds and keeps the exact kilograms when only reps change', async () => {
+    createRepository()
+    await repository.saveLoadUnit('lb')
+    const [{ entryId }] = await seedWorkout({ id: 'w1', name: 'Push', startedAt: '2025-03-01T10:00:00.000Z', completedAt: '2025-03-01T10:30:00.000Z', exercises: [{ ...benchPress, sets: [{ reps: 8, loadAdjustmentKg: 20 }] }] })
+    render(<WorkoutHistory repository={repository} initialWorkoutId="w1" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /edit set 1 of bench press/i }))
+    expect(screen.getByLabelText(/load adjustment \(lb\)/i)).toHaveValue(44.09)
+    fireEvent.change(screen.getByLabelText('Reps'), { target: { value: '9' } })
+    fireEvent.click(screen.getByRole('button', { name: /save set/i }))
+
+    expect(await screen.findByText('9 reps')).toBeTruthy()
+    expect((await repository.listSets(entryId))[0].loadAdjustmentKg).toBe(20)
+  })
   it('shows an inline error and saves nothing for an invalid set edit', async () => {
     createRepository()
     const [{ setIds }] = await seedWorkout({ id: 'w1', name: 'Push', startedAt: '2025-03-01T10:00:00.000Z', completedAt: '2025-03-01T10:30:00.000Z', exercises: [benchPress] })
@@ -213,6 +227,22 @@ describe('WorkoutHistory', () => {
     expect(screen.queryByRole('button', { name: /delete set 3 of bench press/i })).toBeNull()
   })
 
+  it('refreshes the view and shows an alert when deleting a set fails part-way', async () => {
+    createRepository()
+    const [{ entryId, setIds }] = await seedWorkout({ id: 'w1', name: 'Push', startedAt: '2025-03-01T10:00:00.000Z', completedAt: '2025-03-01T10:30:00.000Z', exercises: [benchPress] })
+    vi.spyOn(repository, 'deleteSetAndRenumber').mockImplementation(async (id) => {
+      await repository.deleteSet(id)
+      throw new Error('Renumbering failed.')
+    })
+    render(<WorkoutHistory repository={repository} initialWorkoutId="w1" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /delete set 2 of bench press/i }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /delete set 2 of bench press/i })).getByRole('button', { name: 'Delete set' }))
+
+    await waitFor(() => expect(screen.queryByText('6 reps')).toBeNull())
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not delete this set. Please try again.')
+    expect((await repository.listSets(entryId)).map((set) => set.id)).toEqual([setIds[0], setIds[2]])
+  })
   it('keeps the set when deletion is not confirmed', async () => {
     createRepository()
     const [{ entryId }] = await seedWorkout({ id: 'w1', name: 'Push', startedAt: '2025-03-01T10:00:00.000Z', completedAt: '2025-03-01T10:30:00.000Z', exercises: [benchPress] })

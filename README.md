@@ -33,7 +33,7 @@ An iPhone-first, local-first workout log. The responsive app, exercise catalog, 
 1. Install Node.js LTS (npm is included).
 2. Run `npm install` once.
 3. Run `npm run dev` and open the local address printed by Vite.
-4. Check changes with `npm run lint`, `npm test`, and `npm run build`.
+4. Check changes with `npm run lint`, `npm test`, and `npm run build`. See [docs/TESTING.md](docs/TESTING.md) for test conventions, IndexedDB isolation, and accessible locators.
 5. Run `npm run preview` to serve the production build locally for QA.
 6. Run `node scripts/generate-icons.mjs` to regenerate the PNG icons from `scripts/icon-source.svg`. It needs Edge, Chrome, or Chromium; set `BROWSER_PATH` to override the browser location.
 

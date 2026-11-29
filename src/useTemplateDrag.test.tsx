@@ -40,6 +40,7 @@ function setup() {
 
 beforeEach(() => { vi.useFakeTimers(); hovered = null })
 afterEach(() => {
+  vi.restoreAllMocks()
   // Let any trailing-click guard finish (pointer release, then its timeout) so it cannot leak into the next test.
   release()
   act(() => { vi.runOnlyPendingTimers() })
@@ -214,5 +215,69 @@ describe('useTemplateDrag', () => {
     expect(document.documentElement).not.toHaveClass(DRAGGING_CLASS)
     release()
     expect(onDrop).not.toHaveBeenCalled()
+  })
+})
+
+describe('auto-scroll while lifted', () => {
+  // The page scrolls when the pointer is within the edge zone, so whatever is under a *stationary* pointer changes.
+  // The drop target must follow the content under the pointer, and a release must use that latest target, not the one
+  // the pointer first reached. (UAT-17: a header dragged into the top edge zone scrolled away before the release.)
+  const frame = () => act(() => { vi.advanceTimersByTime(16) })
+
+  it('does not scroll while the pointer is away from the viewport edges', () => {
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined)
+    setup()
+    press(50, 300)
+    hold()
+    move(60, window.innerHeight / 2)
+    frame()
+    expect(scrollBy).not.toHaveBeenCalled()
+  })
+
+  it('scrolls up near the top edge and re-targets from the content now under a stationary pointer', () => {
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { hovered = screen.getByLabelText('Unfiled') })
+    const { onDrop } = setup()
+    press(50, 300)
+    hold()
+    over('Folder one')
+    move(60, 20)
+    expect(state()).toBe('t1||f1')
+
+    frame()
+    expect(scrollBy).toHaveBeenCalledWith(0, expect.any(Number))
+    expect(scrollBy.mock.calls[0][1]).toBeLessThan(0)
+    // The content under the pointer is now the card's own section: no target, so releasing cancels.
+    expect(state()).toBe('t1||none')
+    release()
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('scrolls down near the bottom edge and drops on the target that scrolled under the pointer', () => {
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => { over('Folder one') })
+    const { onDrop } = setup()
+    press(50, 300)
+    hold()
+    move(60, window.innerHeight - 10)
+    expect(state()).toBe('t1||none')
+
+    frame()
+    expect(scrollBy.mock.calls[0][1]).toBeGreaterThan(0)
+    expect(state()).toBe('t1||f1')
+    release()
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('t1', 'f1')
+  })
+
+  it('stops scrolling once the drag ends', () => {
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined)
+    setup()
+    press(50, 300)
+    hold()
+    move(60, 10)
+    frame()
+    const calls = scrollBy.mock.calls.length
+    release()
+    frame()
+    frame()
+    expect(scrollBy.mock.calls.length).toBe(calls)
   })
 })

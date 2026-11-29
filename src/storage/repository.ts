@@ -653,27 +653,24 @@ export class WorkoutRepository {
     await tx.done
   }
 
-  private async writeSet(draft: SetEntryDraft, buildEntry: () => SetEntry): Promise<SetEntry> {
+  private async writeSet(entry: SetEntry): Promise<SetEntry> {
     const tx = (await this.database()).transaction(['workoutExercises', 'sets'], 'readwrite')
     const done = tx.done
     void done.catch(() => {})
-    const workoutExercise = await tx.objectStore('workoutExercises').get(draft.workoutExerciseId)
+    const workoutExercise = await tx.objectStore('workoutExercises').get(entry.workoutExerciseId)
     if (!workoutExercise) throw new Error('Workout exercise not found.')
-    assertValid(draft, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
-    const entry = buildEntry()
+    assertValid(entry, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
     await Promise.all([tx.objectStore('sets').put(entry), done])
     return entry
   }
 
   async saveSet(draft: SetEntryDraft): Promise<SetEntry> {
-    return this.writeSet(draft, () => {
-      const timestamp = nowIso()
-      return { ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp }
-    })
+    const timestamp = nowIso()
+    return this.writeSet({ ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp, completedAt: draft.completedAt ?? timestamp })
   }
 
   async updateSet(entry: SetEntry): Promise<void> {
-    await this.writeSet(entry, () => ({ ...entry, updatedAt: nowIso() }))
+    await this.writeSet({ ...entry, updatedAt: nowIso() })
   }
 
   async listSets(workoutExerciseId: string): Promise<SetEntry[]> {

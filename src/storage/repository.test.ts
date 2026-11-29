@@ -213,6 +213,30 @@ describe('WorkoutRepository', () => {
     expect(set.id).toBeTruthy()
   })
 
+  it('logs a completed set by default with the same creation and completion timestamps', async () => {
+    await repository.saveExercise(exercise)
+    await repository.saveWorkout(workout)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    const draft = { workoutExerciseId: entry.id, order: 0 }
+    await expect(repository.saveSet(draft)).rejects.toThrow(/rep count/i)
+    const set = await repository.saveSet({ ...draft, reps: 5 })
+    expect(set.completedAt).toBe(set.createdAt)
+    expect(await repository.listSets(entry.id)).toEqual([set])
+  })
+
+  it('keeps supplied set completion timestamps and allows an update to clear one', async () => {
+    await repository.saveExercise(exercise)
+    await repository.saveWorkout(workout)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    const set = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5, completedAt: timestamp })
+    expect(set.completedAt).toBe(timestamp)
+
+    await repository.updateSet({ ...set, completedAt: '2026-10-26T12:01:00.000Z' })
+    expect((await repository.listSets(entry.id))[0].completedAt).toBe('2026-10-26T12:01:00.000Z')
+    await repository.updateSet({ ...set, completedAt: undefined, reps: undefined })
+    expect(await repository.listSets(entry.id)).toMatchObject([{ id: set.id, completedAt: undefined, reps: undefined }])
+  })
+
   it('deletes a set and renumbers only its siblings to 0..n-1 in one call', async () => {
     await repository.saveExercise(exercise)
     await repository.saveWorkout(workout)

@@ -1,16 +1,41 @@
 import { describe, expect, it } from 'vitest'
 import { formatLoad, fromKilograms, toKilograms } from './units'
-import { validateExercise, validateSetEntry } from './validation'
+import { MAX_DURATION_SECONDS, MAX_LOAD_ADJUSTMENT_KG, MAX_REPS, MAX_REST_SECONDS, validateExercise, validateSetEntry } from './validation'
 import type { SetEntryDraft } from './types'
 
 const draft = (values: Partial<SetEntryDraft> = {}): SetEntryDraft => ({
   workoutExerciseId: 'workout-exercise-1',
   order: 0,
   reps: 8,
+  completedAt: '2026-10-26T12:00:00.000Z',
   ...values,
 })
 
 describe('set validation', () => {
+  it.each(['reps', 'reps-load', 'time', 'time-load'] as const)('allows a blank planned set in %s mode', (mode) => {
+    expect(validateSetEntry(draft({ completedAt: undefined, reps: undefined, restSecondsAfter: 0 }), mode)).toEqual([])
+  })
+
+  it('allows a partial planned time-load set with no duration', () => {
+    expect(validateSetEntry(draft({ completedAt: undefined, reps: undefined, loadAdjustmentKg: -2 }), 'time-load')).toEqual([])
+  })
+
+  it.each([
+    ['reps', { reps: MAX_REPS + 1 }, /rep count/i],
+    ['time', { durationSeconds: MAX_DURATION_SECONDS + 1 }, /duration/i],
+    ['reps-load', { loadAdjustmentKg: MAX_LOAD_ADJUSTMENT_KG + 1 }, /load adjustment/i],
+    ['reps', { restSecondsAfter: MAX_REST_SECONDS + 1 }, /rest override/i],
+    ['time', { reps: 5 }, /does not use repetitions/i],
+    ['reps', { durationSeconds: 5 }, /does not use duration/i],
+    ['reps', { loadAdjustmentKg: 5 }, /does not use a load adjustment/i],
+  ] as const)('rejects a planned %s set with invalid fields %j', (mode, values, message) => {
+    expect(validateSetEntry(draft({ completedAt: undefined, reps: undefined, ...values }), mode)).toEqual([expect.stringMatching(message)])
+  })
+
+  it.each(['not a date', ''])('rejects an invalid completion timestamp %j', (completedAt) => {
+    expect(validateSetEntry(draft({ completedAt }), 'reps')).toEqual([expect.stringMatching(/completion timestamp/i)])
+  })
+
   it('requires reps for repetition measurements', () => {
     expect(validateSetEntry(draft({ reps: undefined }), 'reps')).toContain('Enter a whole-number rep count greater than zero.')
   })

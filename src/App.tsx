@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import { ExerciseCatalog } from './ExerciseCatalog'
 import { WorkoutHistory, formatHistoryDate, formatWorkoutDuration } from './WorkoutHistory'
 import { WorkoutLogger } from './WorkoutLogger'
+import { SettingsPanel } from './SettingsPanel'
 import { ActiveTimerBanner } from './ActiveTimerBanner'
 import { workoutRepository } from './storage/repository'
 import type { HomeStats, ThemePreference, WorkoutSummary } from './domain/types'
 
+const THEME_STORAGE_KEY = 'strong-at-home-theme'
 const THEME_COLORS: Record<ThemePreference, string> = { dark: '#111712', light: '#f6f5f0' }
 const RECENT_SESSION_LIMIT = 3
 
@@ -18,6 +20,7 @@ const navItems = [
   { icon: '⌂', label: 'Home' },
   { icon: '◷', label: 'History' },
   { icon: '▦', label: 'Exercises' },
+  { icon: '⚙', label: 'Settings' },
 ]
 
 export function App() {
@@ -25,7 +28,7 @@ export function App() {
   const [historyWorkoutId, setHistoryWorkoutId] = useState<string>()
   const [historyVisit, setHistoryVisit] = useState(0)
   const [homeData, setHomeData] = useState<HomeData>()
-  const [theme, setTheme] = useState<ThemePreference>(() => localStorage.getItem('strong-at-home-theme') === 'dark' ? 'dark' : 'light')
+  const [theme, setTheme] = useState<ThemePreference>(() => localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -64,11 +67,27 @@ export function App() {
     setActivePage('History')
   }
 
-  function toggleTheme() {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark'
+  function changeTheme(nextTheme: ThemePreference) {
     setTheme(nextTheme)
-    localStorage.setItem('strong-at-home-theme', nextTheme)
+    try { localStorage.setItem(THEME_STORAGE_KEY, nextTheme) } catch { /* the repository copy below is the durable one */ }
     void workoutRepository.saveTheme(nextTheme).catch(() => undefined)
+  }
+
+  function toggleTheme() {
+    changeTheme(theme === 'dark' ? 'light' : 'dark')
+  }
+
+  async function handleDataChanged() {
+    setHomeData(undefined) // Home refetches its stats when next opened.
+    try {
+      const preferences = await workoutRepository.getPreferences()
+      if (preferences.theme) {
+        setTheme(preferences.theme)
+        try { localStorage.setItem(THEME_STORAGE_KEY, preferences.theme) } catch { /* best effort */ }
+      }
+    } catch {
+      // Keep the current theme if preferences cannot be re-read.
+    }
   }
 
   return (
@@ -83,7 +102,7 @@ export function App() {
         </button>
       </header>
 
-      {activePage === 'Exercises' ? <ExerciseCatalog /> : activePage === 'History' ? <WorkoutHistory key={historyVisit} initialWorkoutId={historyWorkoutId} onStartWorkout={() => setActivePage('Workout')} /> : activePage === 'Workout' ? <WorkoutLogger onExit={() => setActivePage('Home')} /> : <>
+      {activePage === 'Exercises' ? <ExerciseCatalog /> : activePage === 'Settings' ? <SettingsPanel theme={theme} onThemeChange={changeTheme} onDataChanged={() => void handleDataChanged()} /> : activePage === 'History' ? <WorkoutHistory key={historyVisit} initialWorkoutId={historyWorkoutId} onStartWorkout={() => setActivePage('Workout')} /> : activePage === 'Workout' ? <WorkoutLogger onExit={() => setActivePage('Home')} /> : <>
       <section className="welcome" id="home" aria-labelledby="welcome-title">
         <p className="eyebrow"><span className="status-dot" /> YOUR TRAINING, YOUR PACE</p>
         <h1 id="welcome-title" aria-label="A little stronger, every day.">A little stronger,<br /><span>every day.</span></h1>
@@ -138,8 +157,8 @@ export function App() {
 
       <section className="privacy-note" aria-label="Privacy information">
         <span className="lock-icon" aria-hidden="true">♧</span>
-        <p><strong>Just for you.</strong> Your workout data will stay on this device. Backup lives in Settings.</p>
-        <span className="privacy-arrow" aria-hidden="true">↗</span>
+        <p><strong>Just for you.</strong> Your workout data will stay on this device.</p>
+        <button className="privacy-link" type="button" onClick={() => navigate('Settings')}>Back up in Settings <span aria-hidden="true">↗</span></button>
       </section>
 
       <footer className="footer-note">MADE FOR THE WORK YOU PUT IN <span>✳</span></footer>
@@ -152,10 +171,6 @@ export function App() {
             <span>{label}</span>
           </button>
         ))}
-        <button type="button" className="nav-item" aria-label="Settings" disabled>
-          <span className="nav-icon" aria-hidden="true">⚙</span>
-          <span>Settings</span>
-        </button>
       </nav>
       <ActiveTimerBanner onOpenWorkout={() => setActivePage('Workout')} />
     </main>

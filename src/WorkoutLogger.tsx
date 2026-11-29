@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { nowIso } from './domain/ids'
 import type { Exercise, ExercisePersonalBests, LoadUnit, MeasurementMode, SetEntry, Workout, WorkoutExercise, WorkoutTemplate } from './domain/types'
-import { fromKilograms, toKilograms, formatLoad } from './domain/units'
+import { formatLoad } from './domain/units'
+import { formatLoadInput, parseLoadInput } from './domain/loadInput'
 import { stopwatchStorageKey } from './domain/timers'
 import { MAX_DEFAULT_REST_SECONDS } from './domain/validation'
 import { useConfirm } from './ConfirmDialog'
@@ -30,7 +31,7 @@ function toSetForm(entry: SetEntry, unit: LoadUnit): SetForm {
   return {
     reps: entry.reps?.toString() ?? '',
     durationSeconds: entry.durationSeconds?.toString() ?? '',
-    load: entry.loadAdjustmentKg === undefined ? '' : fromKilograms(entry.loadAdjustmentKg, unit).toString(),
+    load: formatLoadInput(entry.loadAdjustmentKg, unit),
     notes: entry.notes ?? '',
     restAfterSeconds: entry.restSecondsAfter?.toString() ?? '',
   }
@@ -85,7 +86,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
       return [entry.id, nextTarget ? {
         reps: nextTarget.reps?.toString() ?? '',
         durationSeconds: nextTarget.durationSeconds?.toString() ?? '',
-        load: nextTarget.loadAdjustmentKg === undefined ? '' : fromKilograms(nextTarget.loadAdjustmentKg, preferences.loadUnit).toString(),
+        load: formatLoadInput(nextTarget.loadAdjustmentKg, preferences.loadUnit),
         notes: '',
         restAfterSeconds: nextTarget.restSecondsAfter?.toString() ?? '',
       } : emptySet]
@@ -210,7 +211,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
       setSetForms((current) => ({ ...current, [entry.id]: firstTarget ? {
         reps: firstTarget.reps?.toString() ?? '',
         durationSeconds: firstTarget.durationSeconds?.toString() ?? '',
-        load: firstTarget.loadAdjustmentKg === undefined ? '' : fromKilograms(firstTarget.loadAdjustmentKg, unit).toString(),
+        load: formatLoadInput(firstTarget.loadAdjustmentKg, unit),
         notes: '',
         restAfterSeconds: firstTarget.restSecondsAfter?.toString() ?? '',
       } : emptySet }))
@@ -260,15 +261,17 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
     setError(`Prefilled from your last completed ${entry.exerciseNameSnapshot} set. Review before saving.`)
   }
 
-  function buildSetDraft(form: SetForm, entry: WorkoutExercise, order: number) {
-    const rawLoad = form.load.trim()
+  // `existing` is the set being edited: an unchanged load text keeps its stored kilograms exactly.
+  function buildSetDraft(form: SetForm, entry: WorkoutExercise, order: number, existing?: SetEntry) {
     const rawRest = form.restAfterSeconds.trim()
     return {
       workoutExerciseId: entry.id,
       order,
       reps: usesReps(entry.measurementModeSnapshot) ? Number(form.reps) : undefined,
       durationSeconds: usesTime(entry.measurementModeSnapshot) ? Number(form.durationSeconds) : undefined,
-      loadAdjustmentKg: usesLoad(entry.measurementModeSnapshot) && rawLoad !== '' ? toKilograms(Number(rawLoad), unit) : undefined,
+      loadAdjustmentKg: usesLoad(entry.measurementModeSnapshot)
+        ? parseLoadInput(form.load, formatLoadInput(existing?.loadAdjustmentKg, unit), existing?.loadAdjustmentKg, unit)
+        : undefined,
       notes: form.notes.trim() || undefined,
       restSecondsAfter: rawRest === '' ? undefined : Number(rawRest),
     }
@@ -309,7 +312,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
       setSetForms((current) => ({ ...current, [entry.id]: nextTarget ? {
         reps: nextTarget.reps?.toString() ?? '',
         durationSeconds: nextTarget.durationSeconds?.toString() ?? '',
-        load: nextTarget.loadAdjustmentKg === undefined ? '' : fromKilograms(nextTarget.loadAdjustmentKg, unit).toString(),
+        load: formatLoadInput(nextTarget.loadAdjustmentKg, unit),
         notes: '',
         restAfterSeconds: nextTarget.restSecondsAfter?.toString() ?? '',
       } : emptySet }))
@@ -345,7 +348,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
     setBusy(true)
     setError('')
     try {
-      const draft = buildSetDraft(editingSetForm, entry, existing.order)
+      const draft = buildSetDraft(editingSetForm, entry, existing.order, existing)
       draft.restSecondsAfter = draft.restSecondsAfter ?? entry.defaultRestSeconds ?? defaultRestSeconds
       const updated: SetEntry = { ...existing, ...draft, updatedAt: nowIso() }
       await repository.updateSet(updated)
@@ -416,13 +419,10 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
   async function deleteSet(entry: WorkoutExercise, set: SetEntry) {
     if (!await confirm({ title: 'Remove this set?', message: 'This set will be removed from the workout.', confirmLabel: 'Remove set', destructive: true })) return
     try {
-      await repository.deleteSet(set.id)
-      const remaining = (setsByExercise[entry.id] ?? []).filter((item) => item.id !== set.id)
-      const reordered = remaining.map((item, index) => ({ ...item, order: index }))
-      for (const item of reordered) await repository.updateSet(item)
+      const reordered = await repository.deleteSetAndRenumber(set.id)
       setSetsByExercise((current) => ({ ...current, [entry.id]: reordered }))
-    } catch {
-      setError('Could not remove this set.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not remove this set.')
     }
   }
 
@@ -449,8 +449,8 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
         return remaining
       })
       try { localStorage.removeItem(stopwatchStorageKey(entry.id)) } catch { /* best effort */ }
-    } catch {
-      setError('Could not remove this exercise from the workout.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not remove this exercise from the workout.')
     }
   }
 
@@ -463,8 +463,8 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
     try {
       const next = await repository.reorderWorkoutExercises(activeWorkout!.id, reordered.map((item) => item.id))
       setWorkoutExercises(next)
-    } catch {
-      setError('Could not reorder exercises.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not reorder exercises.')
     }
   }
 

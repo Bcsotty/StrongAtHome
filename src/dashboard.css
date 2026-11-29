@@ -73,7 +73,8 @@
 .start-button-name { overflow: hidden; font-size: 13px; font-weight: 500; opacity: .9; text-overflow: ellipsis; white-space: nowrap; }
 .start-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
-.templates-section { margin-top: 22px; }
+/* The bottom margin separates the last template tile from the "Your journey" summary card that App renders next. */
+.templates-section { margin-top: 22px; margin-bottom: 22px; }
 .templates-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; }
 .templates-heading .dashboard-heading { margin: 0; }
 .templates-heading-actions { display: flex; gap: 8px; }

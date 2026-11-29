@@ -1,6 +1,6 @@
 /* Exercise picker: full-height sheet on phones, centered panel on wider screens.
    Colours come from the theme variables defined on :root / .app-shell[data-theme="dark"]. */
-.picker-backdrop { position: fixed; z-index: 10; inset: 0; display: flex; justify-content: center; align-items: stretch; background: #1c261f75; }
+.picker-backdrop { position: fixed; z-index: 10; inset: 0; overscroll-behavior: contain; display: flex; justify-content: center; align-items: stretch; background: #1c261f75; }
 .picker-sheet { display: flex; flex-direction: column; width: 100%; height: 100dvh; min-height: 0; overflow: hidden; color: var(--ink); background: var(--paper, #fffefa); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 
 .picker-header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--control-border); }
@@ -9,12 +9,17 @@
 .picker-button { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 14px; border: 1px solid var(--control-border); border-radius: 12px; color: var(--green); background: transparent; font-size: 16px; font-weight: 700; cursor: pointer; }
 .picker-add { border-color: var(--green); color: var(--on-green); background: var(--green); }
 .picker-button:disabled { border-color: var(--control-border); color: var(--muted); background: transparent; opacity: .7; cursor: not-allowed; }
-.picker-form { flex: 1; min-height: 0; padding: 16px 16px 20px; overflow-y: auto; }
+.picker-form { flex: 1; min-height: 0; padding: 16px 16px 20px; overflow-y: auto; overscroll-behavior: contain; }
 
 .picker-controls { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 8px; border-bottom: 1px solid var(--control-border); }
 .picker-search { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; border: 1px solid var(--control-border); border-radius: 12px; color: var(--muted); background: transparent; }
 .picker-search:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
 .picker-search-icon { font-size: 22px; }
+/* Visible 44px target; the negative margin keeps the 48px field from growing. */
+.picker-search-clear { flex: 0 0 auto; display: grid; width: 44px; height: 44px; margin: 0 -8px 0 0; place-items: center; border: 0; border-radius: 50%; color: var(--muted); background: transparent; font-size: 24px; line-height: 1; cursor: pointer; }
+.picker-search-clear:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+/* The native WebKit clear control would duplicate the button. */
+.picker-search input::-webkit-search-cancel-button { appearance: none; display: none; }
 .picker-search input { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: 0; color: var(--ink); background: transparent; font: inherit; font-size: 16px; }
 .picker-search input::placeholder { color: var(--muted); opacity: 1; }
 .picker-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

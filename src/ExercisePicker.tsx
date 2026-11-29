@@ -3,8 +3,10 @@ import './picker.css'
 import { bodyPartCategories, equipmentOptions } from './domain/starterExercises'
 import type { Exercise } from './domain/types'
 import { ExerciseForm } from './ExerciseForm'
+import { PickerSearch } from './PickerSearch'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 import { useFocusTrap } from './useFocusTrap'
+import { useScrollLock } from './useScrollLock'
 
 export interface ExercisePickerProps {
   /** Defaults to the shared `workoutRepository`. Non-archived exercises are loaded from it. */
@@ -70,6 +72,11 @@ export function ExercisePicker({ repository = workoutRepository, title = 'Add ex
   const dialogRef = useRef<HTMLDivElement>(null)
   const newButtonRef = useRef<HTMLButtonElement>(null)
   const wasCreating = useRef(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  // Set when a press on a result row happened while the search field had focus.
+  const keepSearchFocus = useRef(false)
+
+  useScrollLock()
 
   const { onKeyDown } = useFocusTrap({
     containerRef: dialogRef,
@@ -126,7 +133,19 @@ export function ExercisePicker({ repository = workoutRepository, title = 'Add ex
 
   function toggle(exercise: Exercise) {
     if (disabledIds.has(exercise.id)) return
+    // A row press must not close the iOS keyboard: put focus back if the browser moved it.
+    if (keepSearchFocus.current) {
+      keepSearchFocus.current = false
+      searchRef.current?.focus()
+    }
     setSelectedIds((current) => (current.includes(exercise.id) ? current.filter((id) => id !== exercise.id) : [...current, exercise.id]))
+  }
+
+  /** While the search field is focused, a press on a result row must not blur it (that closes the keyboard). */
+  function holdSearchFocus(event: MouseEvent<HTMLLabelElement>, disabled: boolean) {
+    if (disabled || document.activeElement !== searchRef.current) return
+    keepSearchFocus.current = true
+    event.preventDefault()
   }
 
   function jumpTo(event: MouseEvent<HTMLAnchorElement>, letter: string) {
@@ -160,7 +179,10 @@ export function ExercisePicker({ repository = workoutRepository, title = 'Add ex
         role="dialog"
         aria-modal="true"
         aria-labelledby={creating ? formTitleId : titleId}
-        onKeyDown={onKeyDown}
+        onKeyDown={(event) => {
+          keepSearchFocus.current = false // a key press means the next toggle is not a pointer press
+          onKeyDown(event)
+        }}
       >
         {creating ? (
           <>
@@ -188,11 +210,7 @@ export function ExercisePicker({ repository = workoutRepository, title = 'Add ex
             </header>
 
             <div className="picker-controls">
-              <label className="picker-search">
-                <span className="sr-only">Search exercises</span>
-                <span aria-hidden="true" className="picker-search-icon">⌕</span>
-                <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search exercises" autoComplete="off" enterKeyHint="search" />
-              </label>
+              <PickerSearch value={query} onChange={setQuery} inputRef={searchRef} />
               <div className="picker-filters">
                 <select value={bodyPart} onChange={(event) => setBodyPart(event.target.value)} aria-label="Body part">
                   <option value="">Any body part</option>
@@ -248,7 +266,7 @@ export function ExercisePicker({ repository = workoutRepository, title = 'Add ex
                           const checked = !added && selectedIds.includes(exercise.id)
                           return (
                             <li key={exercise.id}>
-                              <label className={`picker-row${checked ? ' is-selected' : ''}${added ? ' is-added' : ''}`}>
+                              <label onMouseDown={(event) => holdSearchFocus(event, added)} className={`picker-row${checked ? ' is-selected' : ''}${added ? ' is-added' : ''}`}>
                                 <input type="checkbox" checked={checked} disabled={added} onChange={() => toggle(exercise)} aria-labelledby={nameId} aria-describedby={describedBy} />
                                 <span className="picker-row-copy">
                                   <span id={nameId} className="picker-row-name">{exercise.name}</span>

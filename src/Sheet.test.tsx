@@ -79,4 +79,13 @@ describe('Sheet', () => {
     fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
     expect(edit).toHaveFocus()
   })
+
+  it('locks background scrolling while open and releases it on close', () => {
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open sheet' }))
+    expect(document.body.style.position).toBe('fixed')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(document.body.style.position).toBe('')
+  })
 })

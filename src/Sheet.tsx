@@ -1,5 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react'
 import { useFocusTrap } from './useFocusTrap'
+import { useScrollLock } from './useScrollLock'
 
 /**
  * Modal bottom sheet: a dialog named by `title`, with a Close button, an optional header `action`
@@ -16,6 +17,7 @@ export function Sheet({ title, action, footer, onClose, children }: {
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const { onKeyDown } = useFocusTrap({ containerRef: dialogRef, onEscape: onClose })
+  useScrollLock()
 
   return (
     <div className="sheet-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>

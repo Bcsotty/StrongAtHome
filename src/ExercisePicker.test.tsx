@@ -314,4 +314,115 @@ describe('ExercisePicker', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not load/i)
     await waitFor(() => expect(screen.queryByText(/loading/i)).toBeNull())
   })
+
+  it('locks background scrolling while open and releases it on close', async () => {
+    await setup()
+    expect(document.body.style.position).toBe('fixed')
+
+    cleanup()
+    expect(document.body.style.position).toBe('')
+  })
+
+  describe('search keeps the keyboard open', () => {
+    const searchbox = () => screen.getByRole('searchbox', { name: 'Search exercises' })
+    const row = (name: string) => screen.getByRole('checkbox', { name }).closest('label') as HTMLElement
+
+    it('does not offer Clear search while the query is empty', async () => {
+      await setup()
+      expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
+    })
+
+    it('Clear search empties the query, restores the full list and keeps focus in the search field', async () => {
+      await setup()
+      searchbox().focus()
+      search('curl')
+      expect(names()).toEqual(['Bicep curl', 'Zottman curl'])
+
+      const clear = screen.getByRole('button', { name: 'Clear search' })
+      fireEvent.mouseDown(clear)
+      fireEvent.click(clear)
+
+      expect(searchbox()).toHaveValue('')
+      expect(names()).toHaveLength(10)
+      expect(searchbox()).toHaveFocus()
+      expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
+    })
+
+    it('Clear search press does not take focus away from the search field', async () => {
+      await setup()
+      searchbox().focus()
+      search('curl')
+
+      expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Clear search' }))).toBe(false)
+    })
+
+    it('presses on a result row do not blur the search field while it is focused', async () => {
+      await setup()
+      searchbox().focus()
+      search('curl')
+
+      expect(fireEvent.mouseDown(row('Bicep curl'))).toBe(false)
+    })
+
+    it('presses on a result row behave normally when the search field is not focused', async () => {
+      await setup()
+      search('curl')
+      screen.getByRole('button', { name: 'Close' }).focus()
+
+      expect(fireEvent.mouseDown(row('Bicep curl'))).toBe(true)
+    })
+
+    it('does not suppress presses on rows that are already added', async () => {
+      await setup({ disabledExerciseIds: ['bench'] })
+      searchbox().focus()
+
+      expect(fireEvent.mouseDown(row('Bench press'))).toBe(true)
+    })
+
+    it('selecting and unselecting a result keeps the query and the focus in the search field', async () => {
+      await setup()
+      searchbox().focus()
+      search('curl')
+
+      fireEvent.mouseDown(row('Bicep curl'))
+      // Some browsers move focus to the checkbox when a label is activated; it must come back.
+      screen.getByRole('checkbox', { name: 'Bicep curl' }).focus()
+      pick('Bicep curl')
+      expect(screen.getByRole('button', { name: 'Add (1)' })).toBeVisible()
+      expect(searchbox()).toHaveValue('curl')
+      expect(searchbox()).toHaveFocus()
+
+      fireEvent.mouseDown(row('Bicep curl'))
+      pick('Bicep curl')
+      expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+      expect(searchbox()).toHaveValue('curl')
+      expect(searchbox()).toHaveFocus()
+    })
+
+    it('keyboard activation of a focused checkbox still toggles it and keeps focus there', async () => {
+      await setup()
+      const box = screen.getByRole('checkbox', { name: 'Bicep curl' })
+      box.focus()
+
+      fireEvent.keyDown(box, { key: ' ' })
+      fireEvent.click(box)
+
+      expect(box).toBeChecked()
+      expect(box).toHaveFocus()
+    })
+
+    it('a stale press on a row does not steal focus from a later keyboard toggle', async () => {
+      await setup()
+      searchbox().focus()
+      fireEvent.mouseDown(row('Bicep curl'))
+      const other = screen.getByRole('checkbox', { name: 'Plank' })
+      other.focus()
+
+      fireEvent.keyDown(other, { key: ' ' })
+      fireEvent.click(other)
+
+      expect(other).toBeChecked()
+      expect(other).toHaveFocus()
+    })
+  })
 })

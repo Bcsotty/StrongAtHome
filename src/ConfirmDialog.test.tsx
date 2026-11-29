@@ -113,4 +113,15 @@ describe('useConfirm dialog', () => {
     fireEvent.submit(within(dialog).getByLabelText('Template name'))
     await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('prompt:Push day'))
   })
+
+  it('locks background scrolling while open and releases it once settled', async () => {
+    render(<Harness />)
+    open(/open confirm/i)
+    await screen.findByRole('dialog')
+    expect(document.body.style.position).toBe('fixed')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.body.style.position).toBe('')
+  })
 })

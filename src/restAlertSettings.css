@@ -1,0 +1,9 @@
+/* Rest timer alert controls inside the Settings "Preferences" card. Reuses .settings-choice from settings.css. */
+.rest-alert-settings { margin-top: 18px; }
+.rest-alert-settings .settings-subheading { margin-top: 0; }
+.rest-alert-toggle { margin: 0 0 6px; }
+.rest-alert-toggle input:disabled + span { opacity: .6; }
+.rest-alert-toggle:has(input:disabled) { cursor: not-allowed; }
+.rest-alert-settings .settings-help { margin: 0 2px 10px; }
+.rest-alert-message { color: #8a5a1c; font-weight: 600; }
+.app-shell[data-theme="dark"] .rest-alert-message { color: #f0c987; }

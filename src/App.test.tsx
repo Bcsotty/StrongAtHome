@@ -29,6 +29,10 @@ async function seedCompletedWorkout(name: string) {
   await workoutRepository.completeWorkout(workout.id)
 }
 
+async function workoutRepositoryExercise(stamp: string) {
+  await workoutRepository.saveExercise({ id: 'app-bar-exercise', name: 'Squat', measurementMode: 'reps', archived: false, createdAt: stamp, updatedAt: stamp })
+}
+
 describe('app shell', () => {
   it('shows the home screen, the workout dashboard and the local data notice', () => {
     render(<App />)
@@ -205,5 +209,21 @@ describe('app shell', () => {
     expect(screen.getByText(/STOPWATCH · App timer plank/i)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /add 15 seconds to rest timer/i }))
     expect(Number(localStorage.getItem(restTimerStorageKey(savedSet.id)))).toBeGreaterThan(Date.parse(savedSet.createdAt) + 90_000)
+  })
+
+  it('returns to the workout when the minimized-workout bar is tapped, and hides the bar there', async () => {
+    const now = new Date().toISOString()
+    await workoutRepositoryExercise(now)
+    const workout = await workoutRepository.startOrResumeWorkout('Leg day')
+    const entry = await workoutRepository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: 'app-bar-exercise', order: 0, defaultRestSeconds: 90 })
+    await workoutRepository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5 })
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const open = await screen.findByRole('button', { name: 'Open workout Leg day' })
+    expect(screen.getByLabelText(/active workout timers/i)).toBeTruthy()
+    fireEvent.click(open)
+    await waitFor(() => expect(screen.queryByLabelText(/active workout timers/i)).toBeNull())
+    expect(screen.queryByRole('heading', { name: /settings/i })).toBeNull()
   })
 })

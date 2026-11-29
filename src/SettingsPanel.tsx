@@ -5,6 +5,7 @@ import type { BackupFile, BackupPreview, ImportMode, LoadUnit, ThemePreference }
 import { MAX_DEFAULT_REST_SECONDS } from './domain/validation'
 import { backupFileName, buildWorkoutCsv, parseBackup, previewBackup, serializeBackup } from './storage/backup'
 import { useConfirm } from './ConfirmDialog'
+import { RestAlertSettings } from './RestAlertSettings'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
 export interface SettingsPanelProps {
@@ -308,6 +309,7 @@ export function SettingsPanel({ repository = workoutRepository, theme, onThemeCh
             ))}
           </div>
         </fieldset>
+        <RestAlertSettings />
       </section>
 
       <section className="settings-card" aria-labelledby="settings-backup-title">

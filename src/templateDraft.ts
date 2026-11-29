@@ -2,6 +2,7 @@ import type { Exercise, LoadUnit, MeasurementMode, TemplateInput, TemplateSetTar
 import { formatLoadInput, parseLoadInput } from './domain/loadInput'
 import {
   MAX_DURATION_SECONDS, MAX_LOAD_ADJUSTMENT_KG, MAX_REPS, MAX_REST_SECONDS, MAX_TEMPLATE_NAME_LENGTH,
+  MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE,
 } from './domain/validation'
 import { usesLoad, usesReps, usesTime } from './measurement'
 
@@ -25,6 +26,8 @@ export interface ExerciseDraft {
   mode: MeasurementMode
   restSeconds: string
   sets: SetDraft[]
+  /** The original template has additional sets that are not shown in the editor. */
+  truncatedTargets?: boolean
 }
 
 export interface TemplateDraft {
@@ -62,7 +65,8 @@ export function draftFromTemplate(template: WorkoutTemplate, unit: LoadUnit): Te
       name: exercise.exerciseNameSnapshot,
       mode: exercise.measurementModeSnapshot,
       restSeconds: exercise.defaultRestSeconds?.toString() ?? '',
-      sets: exercise.targetSets.map((target): SetDraft => {
+      ...(exercise.targetSets.length > MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE && { truncatedTargets: true }),
+      sets: exercise.targetSets.slice(0, MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE).map((target): SetDraft => {
         const load = formatLoadInput(target.loadAdjustmentKg, unit)
         return {
           reps: target.reps?.toString() ?? '',
@@ -111,9 +115,9 @@ export function templateDraftReducer(draft: TemplateDraft, action: TemplateDraft
     case 'rest':
       return changeExercise(draft, action.key, (exercise) => ({ ...exercise, restSeconds: action.value }))
     case 'addSet':
-      return changeExercise(draft, action.key, (exercise) => ({
+      return changeExercise(draft, action.key, (exercise) => exercise.sets.length >= MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE ? exercise : {
         ...exercise, sets: [...exercise.sets, { ...(exercise.sets.at(-1) ?? blankSet()) }],
-      }))
+      })
     case 'removeSet':
       return changeExercise(draft, action.key, (exercise) => exercise.sets.length <= 1 ? exercise : {
         ...exercise, sets: exercise.sets.filter((_, index) => index !== action.index),

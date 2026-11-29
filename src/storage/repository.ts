@@ -23,7 +23,10 @@ import type {
   WorkoutSummary,
   WorkoutTemplate,
 } from '../domain/types'
-import { assertValid, MAX_DEFAULT_REST_SECONDS, validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise } from '../domain/validation'
+import {
+  assertTemplateExerciseLimits, assertTotalTemplateTargetSets, assertValid, MAX_DEFAULT_REST_SECONDS, MAX_TEMPLATE_NAME_LENGTH,
+  validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise,
+} from '../domain/validation'
 import { autoWorkoutName } from '../domain/workoutNames'
 import { normalizeBackup } from './backup'
 import { openWorkoutDatabase } from './database'
@@ -271,6 +274,7 @@ export class WorkoutRepository {
     }
   }
 
+  /** Accepts legacy template names up to 200 characters and truncates them to 80 on write. */
   async importBackup(backup: BackupFileInput, mode: ImportMode): Promise<void> {
     if (mode !== 'merge' && mode !== 'replace') throw new Error('Choose merge or replace to import a backup.')
     const { data } = normalizeBackup(backup)
@@ -314,7 +318,13 @@ export class WorkoutRepository {
       }
 
       const folderIds = new Set([...existingFolderIds, ...data.templateFolders.map(({ id }) => id)])
+      let totalTemplateTargetSets = 0
       for (const template of recordsById(existingTemplates, data.templates).values()) {
+        assertTemplateExerciseLimits(template.exercises)
+        for (const { targetSets } of template.exercises) {
+          totalTemplateTargetSets += targetSets.length
+          assertTotalTemplateTargetSets(totalTemplateTargetSets)
+        }
         if (template.folderId !== undefined && !folderIds.has(template.folderId)) {
           throw new Error(`Template folder "${template.folderId}" not found for template "${template.id}".`)
         }
@@ -327,6 +337,13 @@ export class WorkoutRepository {
         const store = tx.objectStore(name)
         if (name === 'preferences') {
           if (preferences) await store.put(preferences)
+        } else if (name === 'templates') {
+          await Promise.all(data.templates.map((template) => store.put({
+            ...template,
+            name: template.name.length > MAX_TEMPLATE_NAME_LENGTH
+              ? template.name.trim().slice(0, MAX_TEMPLATE_NAME_LENGTH)
+              : template.name,
+          })))
         } else {
           await Promise.all(data[name].map(async (record) => store.put(record)))
         }
@@ -561,6 +578,7 @@ export class WorkoutRepository {
   async addExerciseToWorkout(input: {
     workoutId: string
     exerciseId: string
+    /** Kept for caller compatibility; the repository assigns the next available order. */
     order: number
     notes?: string
     targetSets?: WorkoutExercise['targetSets']
@@ -577,9 +595,8 @@ export class WorkoutRepository {
     ])
     if (!workout) throw new Error('Workout not found.')
     if (!exercise || exercise.archived) throw new Error('Choose an active exercise from the catalog.')
-    const alreadyAdded = (await entries.index('by-workout').getAll(input.workoutId))
-      .some((entry) => entry.exerciseId === input.exerciseId)
-    if (alreadyAdded) {
+    const existing = await entries.index('by-workout').getAll(input.workoutId)
+    if (existing.some((entry) => entry.exerciseId === input.exerciseId)) {
       throw new Error('This exercise is already in the workout. Add another set in its existing section.')
     }
 
@@ -587,7 +604,7 @@ export class WorkoutRepository {
       id: createId(),
       workoutId: input.workoutId,
       exerciseId: input.exerciseId,
-      order: input.order,
+      order: existing.reduce((max, entry) => Math.max(max, entry.order), -1) + 1,
       notes: input.notes,
       exerciseNameSnapshot: exercise.name,
       measurementModeSnapshot: exercise.measurementMode,

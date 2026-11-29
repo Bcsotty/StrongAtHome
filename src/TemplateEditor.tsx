@@ -1,6 +1,7 @@
-import { useState, type Dispatch } from 'react'
+import { useId, useState, type Dispatch } from 'react'
 import './dashboard.css'
 import type { LoadUnit, WorkoutTemplate } from './domain/types'
+import { MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE } from './domain/validation'
 import { ExercisePicker } from './ExercisePicker'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 import type { ExerciseDraft, TemplateDraftAction } from './templateDraft'
@@ -15,6 +16,8 @@ function ExerciseEditor({ exercise, index, count, unit, dispatch }: {
   dispatch: Dispatch<TemplateDraftAction>
 }) {
   const { exerciseId: key, name, mode, sets } = exercise
+  const limitHintId = useId()
+  const atSetLimit = sets.length >= MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE
   return (
     <article className="editor-exercise" role="group" aria-label={name}>
       <div className="editor-exercise-heading">
@@ -29,6 +32,11 @@ function ExerciseEditor({ exercise, index, count, unit, dispatch }: {
         </div>
       </div>
 
+      {exercise.truncatedTargets && (
+        <p className="catalog-error" role="alert">
+          {name} has too many target sets. Only the first {MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE} are shown; saving removes the remaining sets.
+        </p>
+      )}
       {sets.map((set, setIndex) => (
         <fieldset className="editor-set" key={setIndex}>
           <legend className="sr-only">{`${name} — set ${setIndex + 1}`}</legend>
@@ -41,7 +49,8 @@ function ExerciseEditor({ exercise, index, count, unit, dispatch }: {
       ))}
 
       <div className="editor-exercise-footer">
-        <button type="button" className="editor-add-set" aria-label={`Add set to ${name}`} onClick={() => dispatch({ type: 'addSet', key })}>+ Add set</button>
+        <button type="button" className="editor-add-set" aria-label={`Add set to ${name}`} disabled={atSetLimit} aria-describedby={atSetLimit ? limitHintId : undefined} onClick={() => dispatch({ type: 'addSet', key })}>+ Add set</button>
+        {atSetLimit && <small id={limitHintId}>Limit of {MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE} target sets per exercise.</small>}
         <label className="editor-rest">Rest after each set (sec)
           <input inputMode="numeric" type="number" min="0" step="1" placeholder="Default" value={exercise.restSeconds} onChange={(event) => dispatch({ type: 'rest', key, value: event.target.value })} />
         </label>

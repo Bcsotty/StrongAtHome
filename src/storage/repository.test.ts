@@ -40,6 +40,16 @@ function makeBackup(data: Partial<BackupData> = {}): BackupFile {
   }
 }
 
+function fullTemplateBudget() {
+  const exercises = Array.from({ length: 50 }, (_, order) => ({
+    id: `entry-${order}`, exerciseId: `exercise-${order}`, order, exerciseNameSnapshot: exercise.name,
+    measurementModeSnapshot: exercise.measurementMode, targetSets: Array.from({ length: 50 }, () => ({ reps: 1 })),
+  }))
+  return Array.from({ length: 8 }, (_, index) => ({
+    id: `template-${index}`, name: 'Strength', createdAt: timestamp, updatedAt: timestamp, exercises,
+  }))
+}
+
 beforeEach(() => {
   databaseName = newDatabaseName()
   repository = new WorkoutRepository(databaseName)
@@ -58,6 +68,85 @@ afterEach(async () => {
 })
 
 describe('WorkoutRepository', () => {
+  it('enforces the total target-set limit against the final merged templates', async () => {
+    const templates = fullTemplateBudget()
+    await repository.importBackup(makeBackup({ templates }), 'replace')
+    const last = templates.at(-1)!
+    const extra = { ...last, id: 'extra', exercises: [{ ...last.exercises[0], targetSets: [{ reps: 1 }] }] }
+    await expect(repository.importBackup(makeBackup({ templates: [extra] }), 'merge')).rejects.toThrow(/total.*target sets.*20.?000/i)
+    expect(await repository.getTemplate(extra.id)).toBeUndefined()
+    expect(await repository.getTemplate(last.id)).toEqual(last)
+
+    await repository.importBackup(makeBackup({ templates: [{ ...last, exercises: [] }, extra] }), 'merge')
+    expect(await repository.getTemplate(extra.id)).toEqual(extra)
+    expect(await repository.getTemplate(last.id)).toMatchObject({ exercises: [] })
+  })
+
+  it('enforces the total target-set limit on template creation and updates', async () => {
+    const templates = fullTemplateBudget()
+    const last = templates.at(-1)!
+    const empty = { ...last, id: 'empty', exercises: [] }
+    await repository.importBackup(makeBackup({ templates: [...templates, empty], exercises: [exercise] }), 'replace')
+    const edit = { name: 'One more', exercises: [{ exerciseId: exercise.id, targetSets: [{ reps: 1 }] }] }
+    await expect(repository.createTemplate(edit)).rejects.toThrow(/total.*target sets.*20.?000/i)
+    await expect(repository.updateTemplate(empty.id, edit)).rejects.toThrow(/total.*target sets.*20.?000/i)
+    await expect(repository.saveTemplate({ ...empty, exercises: [last.exercises[0]] })).rejects.toThrow(/total.*target sets.*20.?000/i)
+    expect(await repository.getTemplate(empty.id)).toEqual(empty)
+    expect(await repository.updateTemplate(last.id, edit)).toMatchObject({ id: last.id, name: edit.name })
+  })
+
+  it('appends after the highest workout order when concurrent callers submit the same order', async () => {
+    await repository.saveWorkout(workout)
+    const catalog = ['first', 'second', 'third'].map((id) => ({ ...exercise, id }))
+    await Promise.all(catalog.map((record) => repository.saveExercise(record)))
+    await repository.saveWorkoutExercise({
+      id: 'existing', workoutId: workout.id, exerciseId: 'first', order: 9,
+      exerciseNameSnapshot: exercise.name, measurementModeSnapshot: exercise.measurementMode,
+    })
+    await Promise.all(catalog.slice(1).map(({ id }) => repository.addExerciseToWorkout({
+      workoutId: workout.id, exerciseId: id, order: 9,
+    })))
+    expect((await repository.listWorkoutExercises(workout.id)).map(({ order }) => order)).toEqual([9, 10, 11])
+  })
+
+  it.each([80, 81, 200])('round-trips an imported %i-character template after duplication', async (length) => {
+    const [template] = fullTemplateBudget()
+    const name = 'X'.repeat(length)
+    const incoming = makeBackup({ templates: [{ ...template, name, exercises: [template.exercises[0]] }] })
+    const parsed = parseBackup(serializeBackup(incoming))
+    expect(parsed).toMatchObject({ ok: true })
+    if (!parsed.ok) throw new Error(parsed.error)
+    await repository.importBackup(parsed.backup, 'replace')
+    expect((await repository.getTemplate(template.id))?.name).toBe(name.slice(0, 80))
+    const copy = await repository.duplicateTemplate(template.id)
+    expect(copy.name).toBe(`${name.slice(0, 73)} (copy)`)
+
+    const exported = parseBackup(serializeBackup(await repository.exportBackup()))
+    expect(exported).toMatchObject({ ok: true })
+    if (!exported.ok) throw new Error(exported.error)
+    const restored = new WorkoutRepository(newDatabaseName())
+    await restored.importBackup(exported.backup, 'replace')
+    expect(await restored.getTemplate(copy.id)).toEqual(copy)
+    expect(await restored.getTemplate(template.id)).toEqual(await repository.getTemplate(template.id))
+  })
+
+  it('rejects duplicate catalog exercises on direct import without replacing stored data', async () => {
+    const [template] = fullTemplateBudget()
+    const entry = template.exercises[0]
+    const duplicate = { ...template, exercises: [entry, { ...entry, id: 'different-entry', order: 1 }] }
+    await repository.importBackup(makeBackup({ templates: [template] }), 'replace')
+    await expect(repository.importBackup(makeBackup({ templates: [duplicate] }), 'replace'))
+      .rejects.toThrow(/duplicate exercises are not allowed in a template/i)
+    expect(await repository.getTemplate(template.id)).toEqual(template)
+  })
+
+  it('does not duplicate a template when its copy would exceed the total target-set limit', async () => {
+    const templates = fullTemplateBudget()
+    await repository.importBackup(makeBackup({ templates }), 'replace')
+    await expect(repository.duplicateTemplate(templates[0].id)).rejects.toThrow(/total.*target sets.*20.?000/i)
+    expect(await repository.listTemplates()).toHaveLength(templates.length)
+  })
+
   it('persists exercises and workout records across database connections', async () => {
     await repository.saveExercise(exercise)
     await repository.saveWorkout(workout)
@@ -281,9 +370,9 @@ describe('WorkoutRepository', () => {
     await repository.saveWorkout(earlier)
     await repository.saveWorkout(recent)
     await repository.saveExercise(exercise)
-    const pullUp = await repository.addExerciseToWorkout({ workoutId: recent.id, exerciseId: exercise.id, order: 1 })
     await repository.saveExercise({ ...exercise, id: 'squat', name: 'Squat' })
     await repository.addExerciseToWorkout({ workoutId: recent.id, exerciseId: 'squat', order: 0 })
+    const pullUp = await repository.addExerciseToWorkout({ workoutId: recent.id, exerciseId: exercise.id, order: 1 })
     await repository.saveSet({ workoutExerciseId: pullUp.id, order: 0, reps: 8 })
     await repository.saveExercise({ ...exercise, name: 'Renamed' })
 
@@ -297,8 +386,8 @@ describe('WorkoutRepository', () => {
     await repository.saveWorkout(workout)
     await repository.saveExercise(exercise)
     await repository.saveExercise({ ...exercise, id: 'other' })
-    const later = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 1 })
     const earlier = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: 'other', order: 0 })
+    const later = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 1 })
     const second = await repository.saveSet({ workoutExerciseId: earlier.id, order: 1, reps: 6 })
     const first = await repository.saveSet({ workoutExerciseId: earlier.id, order: 0, reps: 8 })
 

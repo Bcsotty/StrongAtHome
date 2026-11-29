@@ -513,6 +513,28 @@ describe('WorkoutLogger', () => {
       expect(entries.map((entry) => [entry.exerciseNameSnapshot, entry.order])).toEqual([['Plank', 0], ['Barbell bench press', 1]])
     })
 
+    it('keeps the first exercise when the second add fails', async () => {
+      await renderLogger()
+      await startSession()
+      const realAdd = repository.addExerciseToWorkout.bind(repository)
+      const add = vi.spyOn(repository, 'addExerciseToWorkout')
+        .mockImplementationOnce(realAdd)
+        .mockRejectedValueOnce(new Error('Could not write to IndexedDB.'))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add exercises' }))
+      const picker = within(await screen.findByRole('dialog', { name: 'Add exercises' }))
+      for (const name of ['Plank', 'Barbell bench press', 'Bodyweight squat']) {
+        fireEvent.click(await picker.findByRole('checkbox', { name }))
+      }
+      fireEvent.click(picker.getByRole('button', { name: 'Add (3)' }))
+
+      await screen.findByText('Added 1 of 3 exercises. Barbell bench press could not be added. Please try again.')
+      expect(add.mock.calls.map(([input]) => input.exerciseId)).toEqual(['starter-plank', 'starter-barbell-bench-press'])
+      expect(screen.getByRole('group', { name: 'Plank — new set' })).toBeVisible()
+      const entries = await repository.listWorkoutExercises((await repository.getActiveWorkout())!.id)
+      expect(entries.map(({ exerciseNameSnapshot, order }) => [exerciseNameSnapshot, order])).toEqual([['Plank', 0]])
+    })
+
     it('shows exercises already in the workout as disabled "Added"', async () => {
       await renderLogger()
       await startSession()

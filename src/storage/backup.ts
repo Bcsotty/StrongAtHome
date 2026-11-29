@@ -15,7 +15,10 @@ import type {
   WorkoutTemplateExercise,
 } from '../domain/types'
 import { fromKilograms } from '../domain/units'
-import { MAX_REST_SECONDS, validateExercise, validateSetEntry, validateTemplateFolder, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate } from '../domain/validation'
+import {
+  assertTotalTemplateTargetSets, MAX_REST_SECONDS, MAX_TEMPLATE_EXERCISES, MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE,
+  validateExercise, validateSetEntry, validateTemplateFolder, validateWorkout, validateWorkoutExercise, validateWorkoutTemplate,
+} from '../domain/validation'
 
 export const MAX_BACKUP_BYTES = 20 * 1024 * 1024
 export const MAX_BACKUP_DEPTH = 8
@@ -26,7 +29,7 @@ export const BACKUP_RECORD_LIMITS = {
   sets: 1_000_000,
   templates: 1_000,
   templateFolders: 1_000,
-  templateExercises: 1_000,
+  templateExercises: MAX_TEMPLATE_EXERCISES,
   targetSets: 1_000,
   starterExerciseIds: 5_000,
 } as const
@@ -138,12 +141,14 @@ const exerciseSnapshot = {
   measurementModeSnapshot: oneOf('reps', 'time', 'reps-load', 'time-load'),
   defaultRestSeconds: optional(number),
 }
-const setTargets = arrayOf(BACKUP_RECORD_LIMITS.targetSets, (value, path) => {
+const checkSetTarget: Check = (value, path) => {
   checkRecord<TemplateSetTarget>(value, path, {
     reps: optional(number), durationSeconds: optional(number),
     loadAdjustmentKg: optional(number), restSecondsAfter: optional(number),
   })
-})
+}
+const setTargets = arrayOf(BACKUP_RECORD_LIMITS.targetSets, checkSetTarget)
+const templateSetTargets = arrayOf(MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE, checkSetTarget)
 
 const checkExercises = arrayOf(BACKUP_RECORD_LIMITS.exercises, (value, path) => {
   const record = checkRecord<Exercise>(value, path, {
@@ -162,15 +167,27 @@ const checkWorkouts = arrayOf(BACKUP_RECORD_LIMITS.workouts, (value, path) => {
   validateIssues(path, validateWorkout(record))
 })
 
-const checkTemplates = arrayOf(BACKUP_RECORD_LIMITS.templates, (value, path) => {
-  const record = checkRecord<WorkoutTemplate>(value, path, {
-    ...timestamps, id, name, folderId: optional(id),
-    exercises: arrayOf(BACKUP_RECORD_LIMITS.templateExercises, (entry, entryPath) => {
-      checkRecord<WorkoutTemplateExercise>(entry, entryPath, { ...exerciseSnapshot, targetSets: setTargets })
-    }),
+function templateCheck(): Check {
+  let totalTargetSets = 0
+  return arrayOf(BACKUP_RECORD_LIMITS.templates, (value, path) => {
+    const record = checkRecord<WorkoutTemplate>(value, path, {
+      ...timestamps, id, name, folderId: optional(id),
+      exercises: arrayOf(BACKUP_RECORD_LIMITS.templateExercises, (entry, entryPath) => {
+        checkRecord<WorkoutTemplateExercise>(entry, entryPath, {
+          ...exerciseSnapshot,
+          targetSets: (targets, targetsPath) => {
+            if (Array.isArray(targets) && targets.length <= MAX_TEMPLATE_TARGET_SETS_PER_EXERCISE) {
+              totalTargetSets += targets.length
+              assertTotalTemplateTargetSets(totalTargetSets)
+            }
+            templateSetTargets(targets, targetsPath)
+          },
+        })
+      }),
+    })
+    validateIssues(path, validateWorkoutTemplate(record, BACKUP_TEXT_LIMITS.name))
   })
-  validateIssues(path, validateWorkoutTemplate(record))
-})
+}
 
 const checkPreferences = optional((value, path) => {
   checkRecord<AppPreferences>(value, path, {
@@ -218,7 +235,7 @@ export function assertValidBackup(value: unknown): asserts value is BackupFileIn
           : (record.loadAdjustmentKg === undefined ? 'reps' : 'reps-load'))
       validateIssues(path, validateSetEntry(record, mode))
     }),
-    templates: checkTemplates,
+    templates: templateCheck(),
     templateFolders: value.formatVersion === 1 ? optional(checkTemplateFolders) : checkTemplateFolders,
     preferences: checkPreferences,
   })

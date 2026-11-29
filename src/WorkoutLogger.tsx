@@ -153,7 +153,14 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
         } : emptySet]
       })) }))
     }
-    setError(failed ? 'Could not add that exercise. Please try again.' : added.length === 1 ? 'Exercise added.' : `${added.length} exercises added.`)
+    if (!failed) {
+      setError(added.length === 1 ? 'Exercise added.' : `${added.length} exercises added.`)
+    } else if (added.length === 0) {
+      setError('Could not add that exercise. Please try again.')
+    } else {
+      const failedName = selected[added.length].name
+      setError(`Added ${added.length} of ${selected.length} exercises. ${failedName} could not be added. Please try again.`)
+    }
     setBusy(false)
     for (const entry of added) void loadExerciseHistory(entry)
   }

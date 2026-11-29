@@ -1,0 +1,218 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ElementAt } from './templateDrag'
+import { DRAGGING_CLASS, useTemplateDrag } from './useTemplateDrag'
+
+const HOLD = 350
+
+let hovered: Element | null = null
+const elementAt: ElementAt = () => hovered
+
+function Harness({ onDrop, onOpen }: { onDrop: (templateId: string, dropKey: string) => void; onOpen: () => void }) {
+  const { drag, containerProps } = useTemplateDrag({ onDrop, elementAt })
+  return (
+    <div {...containerProps}>
+      <section data-drop-folder-id="" aria-label="Unfiled">
+        <div data-template-id="t1">
+          <button type="button" onClick={onOpen}>Push day</button>
+          <div className="template-card-menu"><button type="button">Actions</button></div>
+        </div>
+      </section>
+      <section data-drop-folder-id="f1" aria-label="Folder one"><p>Folder one body</p></section>
+      <p data-testid="state">{drag ? `${drag.templateId}|${drag.originKey}|${drag.targetKey ?? 'none'}` : 'idle'}</p>
+    </div>
+  )
+}
+
+const state = () => screen.getByTestId('state').textContent
+const press = (x = 50, y = 300) => fireEvent.pointerDown(screen.getByRole('button', { name: 'Push day' }), { clientX: x, clientY: y, pointerId: 1, button: 0, pointerType: 'touch' })
+const move = (x: number, y: number) => fireEvent.pointerMove(document, { clientX: x, clientY: y, pointerId: 1 })
+const release = () => fireEvent.pointerUp(document, { pointerId: 1 })
+const hold = () => act(() => { vi.advanceTimersByTime(HOLD) })
+const over = (name: string) => { hovered = screen.getByLabelText(name) }
+
+function setup() {
+  const onDrop = vi.fn()
+  const onOpen = vi.fn()
+  render(<Harness onDrop={onDrop} onOpen={onOpen} />)
+  return { onDrop, onOpen }
+}
+
+beforeEach(() => { vi.useFakeTimers(); hovered = null })
+afterEach(() => {
+  // Let any trailing-click guard finish (pointer release, then its timeout) so it cannot leak into the next test.
+  release()
+  act(() => { vi.runOnlyPendingTimers() })
+  cleanup()
+  vi.useRealTimers()
+})
+
+describe('useTemplateDrag', () => {
+  it('lifts the card after the long press and reports its origin', () => {
+    setup()
+    press()
+    expect(state()).toBe('idle')
+    hold()
+    expect(state()).toBe('t1||none')
+    expect(document.documentElement).toHaveClass(DRAGGING_CLASS)
+  })
+
+  it('cancels when the pointer moves more than 8px before the long press, so scrolling still works', () => {
+    const { onDrop } = setup()
+    press()
+    move(50, 320)
+    hold()
+    expect(state()).toBe('idle')
+    over('Folder one')
+    release()
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(document.documentElement).not.toHaveClass(DRAGGING_CLASS)
+  })
+
+  it('tolerates small jitter before the long press', () => {
+    setup()
+    press()
+    move(53, 303)
+    hold()
+    expect(state()).toBe('t1||none')
+  })
+
+  it('does not lift when released before the long press, leaving the tap to the click handler', () => {
+    const { onDrop, onOpen } = setup()
+    press()
+    act(() => { vi.advanceTimersByTime(HOLD - 50) })
+    release()
+    hold()
+    expect(state()).toBe('idle')
+    fireEvent.click(screen.getByRole('button', { name: 'Push day' }))
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('highlights the hovered target and drops onto it on release', () => {
+    const { onDrop } = setup()
+    press()
+    hold()
+    over('Folder one')
+    move(60, 310)
+    expect(state()).toBe('t1||f1')
+    release()
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('t1', 'f1')
+    expect(state()).toBe('idle')
+    expect(document.documentElement).not.toHaveClass(DRAGGING_CLASS)
+  })
+
+  it('does not treat the card\'s own section as a target, and cancels the drop there', () => {
+    const { onDrop } = setup()
+    press()
+    hold()
+    over('Unfiled')
+    move(60, 310)
+    expect(state()).toBe('t1||none')
+    release()
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('cancels when released outside every target', () => {
+    const { onDrop } = setup()
+    press()
+    hold()
+    over('Folder one')
+    move(60, 310)
+    hovered = document.body
+    move(70, 320)
+    expect(state()).toBe('t1||none')
+    release()
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('cancels on Escape and does not drop on the later release', () => {
+    const { onDrop } = setup()
+    press()
+    hold()
+    over('Folder one')
+    move(60, 310)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(state()).toBe('idle')
+    release()
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('cancels on pointercancel', () => {
+    const { onDrop } = setup()
+    press()
+    hold()
+    over('Folder one')
+    move(60, 310)
+    fireEvent.pointerCancel(document, { pointerId: 1 })
+    expect(state()).toBe('idle')
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('swallows the click that follows a completed drag so the preview does not open', () => {
+    const { onOpen } = setup()
+    press()
+    hold()
+    over('Folder one')
+    move(60, 310)
+    release()
+    fireEvent.click(screen.getByRole('button', { name: 'Push day' }))
+    expect(onOpen).not.toHaveBeenCalled()
+    // Only the one click is swallowed: a later tap opens as normal.
+    fireEvent.click(screen.getByRole('button', { name: 'Push day' }))
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops swallowing clicks shortly after a drag, so a later tap is never lost', () => {
+    const { onOpen } = setup()
+    press()
+    hold()
+    release()
+    act(() => { vi.advanceTimersByTime(500) })
+    fireEvent.click(screen.getByRole('button', { name: 'Push day' }))
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores presses that start on the card menu', () => {
+    setup()
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions' }), { clientX: 5, clientY: 5, pointerId: 1, button: 0, pointerType: 'touch' })
+    hold()
+    expect(state()).toBe('idle')
+  })
+
+  it('ignores secondary mouse buttons', () => {
+    setup()
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Push day' }), { clientX: 5, clientY: 5, pointerId: 1, button: 2, pointerType: 'mouse' })
+    hold()
+    expect(state()).toBe('idle')
+  })
+
+  it('prevents the context menu only while a press or drag is in progress', () => {
+    setup()
+    const target = screen.getByRole('button', { name: 'Push day' })
+    expect(fireEvent.contextMenu(target)).toBe(true)
+    press()
+    hold()
+    expect(fireEvent.contextMenu(target)).toBe(false)
+  })
+
+  it('cancels touchmove scrolling only while a card is lifted', () => {
+    setup()
+    const target = screen.getByRole('button', { name: 'Push day' })
+    expect(fireEvent.touchMove(target)).toBe(true)
+    press()
+    expect(fireEvent.touchMove(target)).toBe(true)
+    hold()
+    expect(fireEvent.touchMove(target)).toBe(false)
+  })
+
+  it('removes its listeners and the page class when unmounted mid-drag', () => {
+    const { onDrop } = setup()
+    press()
+    hold()
+    cleanup()
+    expect(document.documentElement).not.toHaveClass(DRAGGING_CLASS)
+    release()
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+})

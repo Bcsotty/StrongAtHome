@@ -57,7 +57,7 @@ export function useTemplateLibrary(repository: WorkoutRepository) {
     renameFolder: (id: string, name: string) => attempt(() => repository.renameTemplateFolder(id, name), 'Could not rename the folder.'),
     deleteFolder: (id: string) => attempt(() => repository.deleteTemplateFolder(id), 'Could not delete the folder.'),
     duplicateTemplate: (id: string) => attempt(() => repository.duplicateTemplate(id), 'Could not duplicate the template.'),
-    moveTemplate: (id: string, folderId: string | undefined) => attempt(() => repository.moveTemplateToFolder(id, folderId), 'Could not move the template.'),
+    moveTemplate: (id: string, folderId: string | undefined) => attempt(async () => { await repository.moveTemplateToFolder(id, folderId); return true }, 'Could not move the template.'),
     deleteTemplate: (id: string) => attempt(() => repository.deleteTemplate(id), 'Could not delete the template.'),
   }), [attempt, repository])
 

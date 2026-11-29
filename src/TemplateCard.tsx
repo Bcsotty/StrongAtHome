@@ -16,13 +16,14 @@ export interface TemplateCardActions {
  * One template in the grid. The name button stretches over the whole card (so the card is one big tap
  * target named by the template), while the summary and last-performed text describe it. The "…" menu
  * sits above that overlay so opening it never opens the preview.
+ * `data-template-id` lets `useTemplateDrag` find the card a long-press started on; `lifted` dims the card that is being dragged.
  */
-export function TemplateCard({ summary, now, actions }: { summary: TemplateSummary; now: Date; actions: TemplateCardActions }) {
+export function TemplateCard({ summary, now, actions, lifted = false }: { summary: TemplateSummary; now: Date; actions: TemplateCardActions; lifted?: boolean }) {
   const { template, lastPerformedAt } = summary
   const descriptionId = useId()
   const lastId = useId()
   return (
-    <li className="template-card">
+    <li className="template-card" data-template-id={template.id} data-lifted={lifted || undefined}>
       <button type="button" className="template-card-open" aria-describedby={`${descriptionId} ${lastId}`} onClick={() => actions.onOpen(summary)}>
         {template.name}
       </button>

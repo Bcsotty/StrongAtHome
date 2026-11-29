@@ -4,6 +4,7 @@ import type { Exercise, ExercisePersonalBests, LoadUnit, MeasurementMode, SetEnt
 import { fromKilograms, toKilograms, formatLoad } from './domain/units'
 import { stopwatchStorageKey } from './domain/timers'
 import { MAX_DEFAULT_REST_SECONDS } from './domain/validation'
+import { useConfirm } from './ConfirmDialog'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
 interface SetForm {
@@ -63,6 +64,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
   const [error, setError] = useState('')
   const [stopwatchStartedAt, setStopwatchStartedAt] = useState<Record<string, number>>({})
   const [clockNow, setClockNow] = useState(Date.now())
+  const { confirm, prompt, dialog } = useConfirm()
 
   async function loadWorkout(workout: Workout) {
     const [entries, preferences] = await Promise.all([
@@ -380,7 +382,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
 
   async function saveAsTemplate() {
     if (!activeWorkout) return
-    const name = window.prompt('Name this workout template', workoutName.trim() || 'Workout template')
+    const name = await prompt({ title: 'Save as template', message: 'Name this workout template so you can start it again later.', label: 'Template name', defaultValue: workoutName.trim() || 'Workout template', confirmLabel: 'Save template' })
     if (!name?.trim()) return
     try {
       const template = await repository.createTemplateFromWorkout(activeWorkout.id, name)
@@ -412,7 +414,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
   }
 
   async function deleteSet(entry: WorkoutExercise, set: SetEntry) {
-    if (!window.confirm('Remove this set?')) return
+    if (!await confirm({ title: 'Remove this set?', message: 'This set will be removed from the workout.', confirmLabel: 'Remove set', destructive: true })) return
     try {
       await repository.deleteSet(set.id)
       const remaining = (setsByExercise[entry.id] ?? []).filter((item) => item.id !== set.id)
@@ -425,7 +427,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
   }
 
   async function removeExercise(entry: WorkoutExercise) {
-    if (!window.confirm(`Remove ${entry.exerciseNameSnapshot} and its sets from this workout?`)) return
+    if (!await confirm({ title: `Remove ${entry.exerciseNameSnapshot}?`, message: 'The exercise and all of its sets will be removed from this workout.', confirmLabel: 'Remove exercise', destructive: true })) return
     try {
       await repository.removeWorkoutExercise(entry.id)
       const remaining = workoutExercises.filter((item) => item.id !== entry.id)
@@ -481,7 +483,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
       setError(`Record at least one set for ${emptyExercise.exerciseNameSnapshot}, or remove it before finishing.`)
       return
     }
-    if (!window.confirm('Finish and save this workout?')) return
+    if (!await confirm({ title: 'Finish this workout?', message: 'Your workout will be saved to this device and marked as complete.', confirmLabel: 'Finish workout' })) return
     try {
       if (!await saveWorkoutDetails()) return
       const completed = await repository.completeWorkout(activeWorkout.id)
@@ -516,18 +518,21 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
           </label>
           <button type="submit" className="save-button workout-start-submit" disabled={busy || exerciseOptions.length === 0}>{selectedTemplateId ? 'Start from template' : 'Start workout'}</button>
         </form>
-        {templates.length > 0 && <div className="template-manage-list" aria-label="Saved templates">
-          {templates.map((template) => <div className="template-manage-row" key={template.id}>
+        {templates.length > 0 && <ul className="template-manage-list" role="list" aria-label="Saved templates">
+          {templates.map((template) => <li className="template-manage-row" key={template.id}>
             <span>{template.name}</span>
             <button type="button" aria-label={`Delete template ${template.name}`} onClick={() => {
-              if (!window.confirm(`Delete the “${template.name}” template?`)) return
-              void repository.deleteTemplate(template.id)
-                .then(() => setTemplates((current) => current.filter((item) => item.id !== template.id)))
-                .catch(() => setError('Could not delete the workout template.'))
+              void confirm({ title: `Delete the “${template.name}” template?`, message: 'The template will be deleted. Workouts you have already logged are not affected.', confirmLabel: 'Delete template', destructive: true }).then((confirmed) => {
+                if (!confirmed) return
+                return repository.deleteTemplate(template.id)
+                  .then(() => setTemplates((current) => current.filter((item) => item.id !== template.id)))
+                  .catch(() => setError('Could not delete the workout template.'))
+              })
             }}>Delete</button>
-          </div>)}
-        </div>}
+          </li>)}
+        </ul>}
         {error && <p className="workout-message" role="status">{error}</p>}
+        {dialog}
       </section>
     )
   }
@@ -589,7 +594,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
                     {(bests.maxReps !== undefined || bests.longestDurationSeconds !== undefined || bests.greatestLoadAdjustmentKg !== undefined) && <p className="personal-best-summary">Logged bests: {[bests.maxReps !== undefined ? `${bests.maxReps} reps` : '', bests.longestDurationSeconds !== undefined ? formatTimer(bests.longestDurationSeconds) : '', bests.greatestLoadAdjustmentKg !== undefined ? formatLoad(bests.greatestLoadAdjustmentKg, unit) : ''].filter(Boolean).join(' · ')}</p>}
                     {(bests.completedSetCount ?? 0) > 0 && <p className="personal-best-summary">History: {bests.completedSetCount} sets{bests.totalReps !== undefined ? ` · ${bests.totalReps} total reps` : ''}{bests.totalDurationSeconds !== undefined ? ` · ${formatTimer(bests.totalDurationSeconds)} total time` : ''}</p>}
                   </div>
-                  {!finished && <div className="reorder-actions" aria-label={`Reorder ${entry.exerciseNameSnapshot}`}>
+                  {!finished && <div className="reorder-actions" role="group" aria-label={`Reorder ${entry.exerciseNameSnapshot}`}>
                     <button type="button" aria-label={`Move ${entry.exerciseNameSnapshot} up`} disabled={index === 0} onClick={() => void moveExercise(entry, -1)}>↑</button>
                     <button type="button" aria-label={`Move ${entry.exerciseNameSnapshot} down`} disabled={index === workoutExercises.length - 1} onClick={() => void moveExercise(entry, 1)}>↓</button>
                     <button type="button" aria-label={`Remove ${entry.exerciseNameSnapshot}`} onClick={() => void removeExercise(entry)}>×</button>
@@ -602,14 +607,15 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
                   {entrySets.map((set) => (
                     <li key={set.id} className="logged-set-row">
                       {editingSetId === set.id ? (
-                        <div className="edit-set-fields">
-                          {usesReps(mode) && <label>Reps<input aria-label="Edit reps" type="number" min="1" step="1" value={editingSetForm.reps} onChange={(event) => setEditingSetForm({ ...editingSetForm, reps: event.target.value })} /></label>}
-                          {usesTime(mode) && <label>Seconds<input aria-label="Edit duration seconds" type="number" min="1" step="1" value={editingSetForm.durationSeconds} onChange={(event) => setEditingSetForm({ ...editingSetForm, durationSeconds: event.target.value })} /></label>}
-                          {usesLoad(mode) && <label>Load ({unit})<input aria-label="Edit load adjustment" type="number" step="any" value={editingSetForm.load} onChange={(event) => setEditingSetForm({ ...editingSetForm, load: event.target.value })} /></label>}
-                          <label>Rest after (sec)<input aria-label="Edit rest after seconds" type="number" min="0" step="1" value={editingSetForm.restAfterSeconds} onChange={(event) => setEditingSetForm({ ...editingSetForm, restAfterSeconds: event.target.value })} placeholder="Default" /></label>
+                        <fieldset className="edit-set-fields">
+                          <legend className="sr-only">{`Edit set ${set.order + 1} of ${entry.exerciseNameSnapshot}`}</legend>
+                          {usesReps(mode) && <label>Reps<input type="number" min="1" step="1" value={editingSetForm.reps} onChange={(event) => setEditingSetForm({ ...editingSetForm, reps: event.target.value })} /></label>}
+                          {usesTime(mode) && <label>Seconds<input type="number" min="1" step="1" value={editingSetForm.durationSeconds} onChange={(event) => setEditingSetForm({ ...editingSetForm, durationSeconds: event.target.value })} /></label>}
+                          {usesLoad(mode) && <label>Load ({unit})<input type="number" step="any" value={editingSetForm.load} onChange={(event) => setEditingSetForm({ ...editingSetForm, load: event.target.value })} /></label>}
+                          <label>Rest after (sec)<input type="number" min="0" step="1" value={editingSetForm.restAfterSeconds} onChange={(event) => setEditingSetForm({ ...editingSetForm, restAfterSeconds: event.target.value })} placeholder="Default" /></label>
                           <button type="button" onClick={() => void updateSet(entry, set)}>Save</button>
                           <button type="button" onClick={() => setEditingSetId(undefined)}>Cancel</button>
-                        </div>
+                        </fieldset>
                       ) : <>
                         <span className="set-number">{set.order + 1}</span>
                         {set.reps !== undefined && <strong>{set.reps}<small> reps</small></strong>}
@@ -625,14 +631,15 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
                 </ol>}
 
                 {!finished && recentSets[entry.exerciseId] && <button className="recent-prefill-button" type="button" onClick={() => prefillFromRecent(entry)}>Use last set values</button>}
-                {!finished && <div className="set-entry-form">
-                  {usesReps(mode) && <label>Reps<input aria-label={`${entry.exerciseNameSnapshot} reps`} inputMode="numeric" type="number" min="1" step="1" value={form.reps} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, reps: event.target.value } }))} placeholder="0" /></label>}
-                  {usesTime(mode) && <div className="stopwatch-control"><label>Duration (sec)<input aria-label={`${entry.exerciseNameSnapshot} seconds`} inputMode="numeric" type="number" min="1" step="1" value={stopwatchStartedAt[entry.id] === undefined ? form.durationSeconds : Math.floor((clockNow - stopwatchStartedAt[entry.id]) / 1000).toString()} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, durationSeconds: event.target.value } }))} placeholder="0" /></label><button type="button" className="timer-button" onClick={() => stopwatchStartedAt[entry.id] === undefined ? startStopwatch(entry, form.durationSeconds) : stopStopwatch(entry)}>{stopwatchStartedAt[entry.id] === undefined ? 'Start stopwatch' : 'Stop & use time'}</button></div>}
-                  {usesLoad(mode) && <label>Load ({unit})<input aria-label={`${entry.exerciseNameSnapshot} load adjustment`} inputMode="decimal" type="number" step="any" value={form.load} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, load: event.target.value } }))} placeholder="+ / −" /></label>}
-                  <label>Rest after (sec)<input aria-label={`${entry.exerciseNameSnapshot} rest after seconds`} inputMode="numeric" type="number" min="0" step="1" value={form.restAfterSeconds} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, restAfterSeconds: event.target.value } }))} placeholder={`${entry.defaultRestSeconds ?? defaultRestSeconds} default`} /></label>
-                  <label className="set-notes-input">Notes<input aria-label={`${entry.exerciseNameSnapshot} set notes`} value={form.notes} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, notes: event.target.value } }))} placeholder="Optional" /></label>
+                {!finished && <fieldset className="set-entry-form">
+                  <legend className="sr-only">{`${entry.exerciseNameSnapshot} — new set`}</legend>
+                  {usesReps(mode) && <label>Reps<input inputMode="numeric" type="number" min="1" step="1" value={form.reps} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, reps: event.target.value } }))} placeholder="0" /></label>}
+                  {usesTime(mode) && <div className="stopwatch-control"><label>Duration (sec)<input inputMode="numeric" type="number" min="1" step="1" value={stopwatchStartedAt[entry.id] === undefined ? form.durationSeconds : Math.floor((clockNow - stopwatchStartedAt[entry.id]) / 1000).toString()} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, durationSeconds: event.target.value } }))} placeholder="0" /></label><button type="button" className="timer-button" onClick={() => stopwatchStartedAt[entry.id] === undefined ? startStopwatch(entry, form.durationSeconds) : stopStopwatch(entry)}>{stopwatchStartedAt[entry.id] === undefined ? 'Start stopwatch' : 'Stop & use time'}</button></div>}
+                  {usesLoad(mode) && <label>Load ({unit})<input inputMode="decimal" type="number" step="any" value={form.load} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, load: event.target.value } }))} placeholder="+ / −" /></label>}
+                  <label>Rest after (sec)<input inputMode="numeric" type="number" min="0" step="1" value={form.restAfterSeconds} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, restAfterSeconds: event.target.value } }))} placeholder={`${entry.defaultRestSeconds ?? defaultRestSeconds} default`} /></label>
+                  <label className="set-notes-input">Notes<input value={form.notes} onChange={(event) => setSetForms((current) => ({ ...current, [entry.id]: { ...form, notes: event.target.value } }))} placeholder="Optional" /></label>
                   <button type="button" disabled={busy} onClick={() => void saveSet(entry)}>Add set {entrySets.length + 1}</button>
-                </div>}
+                </fieldset>}
                 {entrySets.length === 0 && !finished && <p className="recent-set-hint">Your first set will appear here. Entries are saved on this device.</p>}
               </article>
             )
@@ -642,6 +649,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
 
       {error && <p className="workout-message" role="status">{error}</p>}
       {!finished && <button type="button" className="finish-workout-button" onClick={() => void finishWorkout()}>Finish workout</button>}
+      {dialog}
     </section>
   )
 }

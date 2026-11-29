@@ -200,13 +200,13 @@ describe('WorkoutHistory', () => {
   it('deletes a set and renumbers the remaining sets', async () => {
     createRepository()
     const [{ entryId, setIds }] = await seedWorkout({ id: 'w1', name: 'Push', startedAt: '2025-03-01T10:00:00.000Z', completedAt: '2025-03-01T10:30:00.000Z', exercises: [benchPress] })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<WorkoutHistory repository={repository} initialWorkoutId="w1" />)
 
     fireEvent.click(await screen.findByRole('button', { name: /delete set 2 of bench press/i }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /delete set 2 of bench press/i })).getByRole('button', { name: 'Delete set' }))
 
     await waitFor(() => expect(screen.queryByText('6 reps')).toBeNull())
-    expect(confirm).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog')).toBeNull()
     const remaining = await repository.listSets(entryId)
     expect(remaining.map((set) => [set.id, set.order])).toEqual([[setIds[0], 0], [setIds[2], 1]])
     expect(screen.getByRole('button', { name: /delete set 2 of bench press/i })).toBeTruthy()
@@ -216,11 +216,13 @@ describe('WorkoutHistory', () => {
   it('keeps the set when deletion is not confirmed', async () => {
     createRepository()
     const [{ entryId }] = await seedWorkout({ id: 'w1', name: 'Push', startedAt: '2025-03-01T10:00:00.000Z', completedAt: '2025-03-01T10:30:00.000Z', exercises: [benchPress] })
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<WorkoutHistory repository={repository} initialWorkoutId="w1" />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /delete set 1 of bench press/i }))
+    const trigger = await screen.findByRole('button', { name: /delete set 1 of bench press/i })
+    fireEvent.click(trigger)
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /delete set 1 of bench press/i })).getByRole('button', { name: 'Cancel' }))
 
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(await repository.listSets(entryId)).toHaveLength(3)
   })
 
@@ -242,14 +244,15 @@ describe('WorkoutHistory', () => {
   it('deletes a whole workout after confirmation and returns to the list', async () => {
     createRepository()
     await seedWorkout({ id: 'w1', name: 'Push', startedAt: '2025-03-01T10:00:00.000Z', completedAt: '2025-03-01T10:30:00.000Z', exercises: [benchPress] })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<WorkoutHistory repository={repository} />)
 
     fireEvent.click(await screen.findByRole('button', { name: /push/i }))
     fireEvent.click(await screen.findByRole('button', { name: /delete workout/i }))
+    const dialog = await screen.findByRole('dialog', { name: /delete .push./i })
+    expect(dialog).toHaveAccessibleDescription(/cannot be undone/i)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete workout' }))
 
     expect(await screen.findByText(/no completed workouts yet/i)).toBeTruthy()
-    expect(confirm.mock.calls[0][0]).toMatch(/cannot be undone/i)
     expect(await repository.listWorkouts()).toHaveLength(0)
   })
 

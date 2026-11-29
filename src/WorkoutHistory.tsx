@@ -12,6 +12,7 @@ import type {
 } from './domain/types'
 import { formatLoad, fromKilograms, toKilograms } from './domain/units'
 import { DomainValidationError } from './domain/validation'
+import { useConfirm } from './ConfirmDialog'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
 const usesReps = (mode: MeasurementMode) => mode === 'reps' || mode === 'reps-load'
@@ -264,6 +265,7 @@ function WorkoutDetailView({ repository, workoutId, backLabel: backText, onBack,
   const [editingSetId, setEditingSetId] = useState<string>()
   const [nameDraft, setNameDraft] = useState('')
   const [notesDraft, setNotesDraft] = useState('')
+  const { confirm, dialog } = useConfirm()
   const state = useAsyncData<{ detail: WorkoutDetail | undefined; unit: LoadUnit }>(async () => {
     const [detail, preferences] = await Promise.all([repository.getWorkoutDetail(workoutId), repository.getPreferences()])
     return { detail, unit: preferences.loadUnit }
@@ -332,7 +334,7 @@ function WorkoutDetailView({ repository, workoutId, backLabel: backText, onBack,
   }
 
   async function deleteSet(entry: WorkoutExercise, set: SetEntry, position: number) {
-    if (!window.confirm(`Delete set ${position + 1} of ${entry.exerciseNameSnapshot}? This cannot be undone.`)) return
+    if (!await confirm({ title: `Delete set ${position + 1} of ${entry.exerciseNameSnapshot}?`, message: 'This cannot be undone.', confirmLabel: 'Delete set', destructive: true })) return
     await perform(async () => {
       await repository.deleteSet(set.id)
       const remaining = await repository.listSets(entry.id)
@@ -343,7 +345,7 @@ function WorkoutDetailView({ repository, workoutId, backLabel: backText, onBack,
   }
 
   async function deleteWorkout() {
-    if (!window.confirm(`Delete “${title}” and all of its exercises and sets? This cannot be undone.`)) return
+    if (!await confirm({ title: `Delete “${title}”?`, message: 'This workout and all of its exercises and sets will be deleted. This cannot be undone.', confirmLabel: 'Delete workout', destructive: true })) return
     const deleted = await perform(() => repository.deleteWorkout(workout.id), 'Could not delete this workout. Please try again.', setActionError)
     if (deleted) onDeleted()
   }
@@ -418,6 +420,7 @@ function WorkoutDetailView({ repository, workoutId, backLabel: backText, onBack,
           )}
         </article>
       ))}
+      {dialog}
     </section>
   )
 }

@@ -14,6 +14,7 @@ export function useTemplateEditor(repository: WorkoutRepository, templateId: str
   const [folders, setFolders] = useState<TemplateFolder[]>([])
   const [errors, setErrors] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
+  const [folderError, setFolderError] = useState<string>()
 
   useEffect(() => {
     let active = true
@@ -63,5 +64,19 @@ export function useTemplateEditor(repository: WorkoutRepository, templateId: str
     }
   }, [draft, onSaved, repository, templateId, unit])
 
-  return { draft, dispatch, status, unit, folders, errors, saving, save }
+  /** Creates a folder and selects it in the draft. Resolves false (with `folderError` set) when creation fails. */
+  const createFolder = useCallback(async (name: string) => {
+    setFolderError(undefined)
+    try {
+      const folder = await repository.createTemplateFolder(name)
+      setFolders((current) => [...current, folder])
+      dispatch({ type: 'folder', value: folder.id })
+      return true
+    } catch (reason) {
+      setFolderError(reason instanceof DomainValidationError ? reason.issues.join(' ') : 'Could not create the folder.')
+      return false
+    }
+  }, [repository])
+
+  return { draft, dispatch, status, unit, folders, errors, saving, save, createFolder, folderError }
 }

@@ -36,6 +36,8 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
   const [stopwatchStartedAt, setStopwatchStartedAt] = useState<Record<string, number>>({})
   const [clockNow, setClockNow] = useState(Date.now())
   const [pickerOpen, setPickerOpen] = useState(false)
+  // Exercises whose repository writes are still pending. Separate from 'busy' so a slow add never disables the UI.
+  const [addingExerciseIds, setAddingExerciseIds] = useState<string[]>([])
   const { confirm, prompt, dialog } = useConfirm()
 
   async function loadWorkout(workout: Workout) {
@@ -124,14 +126,23 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
 
   async function addExercises(selected: Exercise[]) {
     if (!activeWorkout || selected.length === 0) return
-    setBusy(true)
+    const ids = selected.map((exercise) => exercise.id)
+    setAddingExerciseIds((current) => [...current, ...ids])
+    try {
+      await saveAddedExercises(activeWorkout, selected)
+    } finally {
+      setAddingExerciseIds((current) => current.filter((id) => !ids.includes(id)))
+    }
+  }
+
+  async function saveAddedExercises(workout: Workout, selected: Exercise[]) {
     setError('')
     const added: WorkoutExercise[] = []
     let failed = false
     try {
       for (const exercise of selected) {
         added.push(await repository.addExerciseToWorkout({
-          workoutId: activeWorkout.id,
+          workoutId: workout.id,
           exerciseId: exercise.id,
           order: workoutExercises.length + added.length,
         }))
@@ -161,7 +172,6 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
       const failedName = selected[added.length].name
       setError(`Added ${added.length} of ${selected.length} exercises. ${failedName} could not be added. Please try again.`)
     }
-    setBusy(false)
     for (const entry of added) void loadExerciseHistory(entry)
   }
 
@@ -477,7 +487,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
 
       {!finished && (
         <div className="add-workout-exercise">
-          <button type="button" className="secondary-action add-exercises-button" disabled={busy} onClick={() => setPickerOpen(true)}>Add exercises</button>
+          <button type="button" className="secondary-action add-exercises-button" onClick={() => setPickerOpen(true)}>Add exercises</button>
         </div>
       )}
 
@@ -522,7 +532,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
       {error && <p className="workout-message" role="status">{error}</p>}
       {!finished && <button type="button" className="finish-workout-button" onClick={() => void finishWorkout()}>Finish workout</button>}
       {pickerOpen && (
-        <ExercisePicker repository={repository} disabledExerciseIds={workoutExercises.map((entry) => entry.exerciseId)} onAdd={(exercises) => void addExercises(exercises)} onClose={() => setPickerOpen(false)} />
+        <ExercisePicker repository={repository} disabledExerciseIds={[...workoutExercises.map((entry) => entry.exerciseId), ...addingExerciseIds]} onAdd={(exercises) => void addExercises(exercises)} onClose={() => setPickerOpen(false)} />
       )}
       {dialog}
     </section>

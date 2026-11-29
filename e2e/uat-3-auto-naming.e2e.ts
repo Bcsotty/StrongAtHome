@@ -1,0 +1,91 @@
+import { expect, test, type Page } from '@playwright/test'
+import { benchPress, completeBenchWorkout, goHome, openNav, resumeWorkout, startEmptyWorkout } from './helpers'
+
+// Pin the browser time zone so the fixed clock values below are unambiguous local times.
+test.use({ timezoneId: 'America/New_York' })
+
+const earlyMorning = new Date('2026-11-29T06:30:00-05:00')
+const afternoon = new Date('2026-11-29T13:00:00-05:00')
+
+/** Creates a one-exercise template through the Home "+ Template" editor. Saving creates no workout. */
+async function createTemplate(page: Page, name: string, exerciseName: string, reps: string): Promise<void> {
+  await goHome(page)
+  await page.getByRole('button', { name: '+ Template', exact: true }).click()
+  await page.getByLabel('Template name', { exact: true }).fill(name)
+  await page.getByRole('button', { name: 'Add exercises', exact: true }).click()
+  const picker = page.getByRole('dialog')
+  await picker.getByRole('searchbox', { name: 'Search exercises' }).fill(exerciseName)
+  await picker.getByRole('checkbox', { name: exerciseName, exact: true }).check()
+  await picker.getByRole('button', { name: 'Add (1)', exact: true }).click()
+  await page.getByRole('group', { name: exerciseName, exact: true }).getByLabel('Reps', { exact: true }).fill(reps)
+  await page.getByRole('button', { name: 'Save template', exact: true }).click()
+  await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
+}
+
+test.describe('UAT-3 workout auto-naming', () => {
+  test('starting an empty workout asks for no name', async ({ page }) => {
+    await page.clock.install({ time: earlyMorning })
+    await page.goto('/')
+
+    // The name field only exists inside an active workout, never on Home before the start.
+    await expect(page.getByRole('button', { name: 'Start an empty workout' })).toBeVisible()
+    await expect(page.getByLabel(/^Workout name/)).toHaveCount(0)
+
+    await startEmptyWorkout(page)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('the active workout shows "Early morning workout" at 06:30 local time', async ({ page }) => {
+    await page.clock.install({ time: earlyMorning })
+    await page.goto('/')
+    await startEmptyWorkout(page)
+
+    await expect(page.getByLabel(/^Workout name/)).toHaveValue('Early morning workout')
+  })
+
+  test('the active workout shows "Afternoon workout" at 13:00 local time', async ({ page }) => {
+    await page.clock.install({ time: afternoon })
+    await page.goto('/')
+    await startEmptyWorkout(page)
+
+    await expect(page.getByLabel(/^Workout name/)).toHaveValue('Afternoon workout')
+  })
+
+  test('the auto name is editable in workout details and persists after a reload', async ({ page }) => {
+    await page.clock.install({ time: earlyMorning })
+    await page.goto('/')
+    await startEmptyWorkout(page)
+
+    await page.getByLabel(/^Workout name/).fill('Leg day')
+    await page.getByRole('button', { name: 'Save details', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Workout details saved.' })).toBeVisible()
+
+    await page.reload()
+    await resumeWorkout(page)
+    await expect(page.getByLabel(/^Workout name/)).toHaveValue('Leg day')
+  })
+
+  test('a finished auto-named workout shows its auto name on Home and in History', async ({ page }) => {
+    await page.clock.install({ time: earlyMorning })
+    await page.goto('/')
+    await completeBenchWorkout(page)
+
+    await goHome(page)
+    await expect(page.locator('.recent-session-title', { hasText: 'Early morning workout' })).toBeVisible()
+
+    await openNav(page, 'History')
+    await expect(page.locator('.history-card-title', { hasText: 'Early morning workout' })).toBeVisible()
+  })
+
+  test('a template-started workout uses the template name, not the time-of-day name', async ({ page }) => {
+    await page.clock.install({ time: earlyMorning })
+    await page.goto('/')
+    await createTemplate(page, 'Push day', benchPress, '8')
+
+    await page.getByRole('button', { name: 'Push day', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Push day' }).getByRole('button', { name: 'Start workout', exact: true }).click()
+
+    await expect(page.getByRole('heading', { level: 1, name: /Let’s get to it/ })).toBeVisible()
+    await expect(page.getByLabel(/^Workout name/)).toHaveValue('Push day')
+  })
+})

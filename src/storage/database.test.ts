@@ -5,10 +5,10 @@ import { WorkoutRepository } from './repository'
 
 const databaseNames: string[] = []
 
-async function createVersionOneDatabase(equipment: string): Promise<string> {
+async function createLegacyDatabase(equipment: string, version = 1): Promise<string> {
   const name = `migration-test-${crypto.randomUUID()}`
   databaseNames.push(name)
-  const request = indexedDB.open(name, 1)
+  const request = indexedDB.open(name, version)
 
   await new Promise<void>((resolve, reject) => {
     request.onupgradeneeded = () => {
@@ -16,7 +16,16 @@ async function createVersionOneDatabase(equipment: string): Promise<string> {
       const exercises = db.createObjectStore('exercises', { keyPath: 'id' })
       exercises.createIndex('by-name', 'name')
       exercises.createIndex('by-archived', 'archived')
-      db.createObjectStore('workouts', { keyPath: 'id' }).createIndex('by-started-at', 'startedAt')
+      const workouts = db.createObjectStore('workouts', { keyPath: 'id' })
+      workouts.createIndex('by-started-at', 'startedAt')
+      if (version >= 3) {
+        const startedAt = '2026-01-01T00:00:00.000Z'
+        const timestamps = { createdAt: startedAt, updatedAt: startedAt }
+        const templates = db.createObjectStore('templates', { keyPath: 'id' })
+        templates.createIndex('by-name', 'name')
+        templates.add({ ...timestamps, id: 'legacy-template', name: 'Legacy template', exercises: [] })
+        workouts.add({ ...timestamps, id: 'legacy-workout', startedAt })
+      }
       const workoutExercises = db.createObjectStore('workoutExercises', { keyPath: 'id' })
       workoutExercises.createIndex('by-workout', 'workoutId')
       workoutExercises.createIndex('by-exercise', 'exerciseId')
@@ -54,8 +63,23 @@ afterEach(async () => {
 })
 
 describe('IndexedDB schema migration', () => {
+  it('upgrades v3 with folders and a template workout index without losing records', async () => {
+    const name = await createLegacyDatabase('Bodyweight', 3)
+    const db = await openWorkoutDatabase(name)
+
+    expect(db.version).toBe(4)
+    expect(await db.get('exercises', 'legacy-exercise')).toMatchObject({ name: 'Legacy movement' })
+    expect(await db.get('templates', 'legacy-template')).toMatchObject({ name: 'Legacy template' })
+    const workout = await db.get('workouts', 'legacy-workout')
+    expect(workout).toMatchObject({ startedAt: '2026-01-01T00:00:00.000Z' })
+    expect(await db.getAllFromIndex('templateFolders', 'by-order')).toEqual([])
+    expect(await db.getAllFromIndex('workouts', 'by-template', 'legacy-template')).toEqual([])
+    await db.put('workouts', { ...workout!, id: 'linked-workout', templateId: 'legacy-template' })
+    expect(await db.getAllKeysFromIndex('workouts', 'by-template', 'legacy-template')).toEqual(['linked-workout'])
+  })
+
   it('adds the workout templates store while preserving earlier exercise records', async () => {
-    const name = await createVersionOneDatabase('Bodyweight')
+    const name = await createLegacyDatabase('Bodyweight')
     const db = await openWorkoutDatabase(name)
 
     expect(db.objectStoreNames.contains('templates')).toBe(true)
@@ -63,7 +87,7 @@ describe('IndexedDB schema migration', () => {
   })
 
   it('normalizes the previous dumbbell spellings to the selected Dumbell label', async () => {
-    const name = await createVersionOneDatabase('Dumbell')
+    const name = await createLegacyDatabase('Dumbell')
     await openWorkoutDatabase(name)
     const exercise = await new WorkoutRepository(name).getExercise('legacy-exercise')
 
@@ -71,7 +95,7 @@ describe('IndexedDB schema migration', () => {
   })
 
   it('preserves unsupported legacy labels in notes instead of dropping them', async () => {
-    const name = await createVersionOneDatabase('Resistance band')
+    const name = await createLegacyDatabase('Resistance band')
     await openWorkoutDatabase(name)
     const exercise = await new WorkoutRepository(name).getExercise('legacy-exercise')
 

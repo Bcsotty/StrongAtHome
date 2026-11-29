@@ -7,8 +7,9 @@ const timestamps = { createdAt: timestamp, updatedAt: timestamp }
 const workout: Workout = { ...timestamps, id: 'workout', startedAt: timestamp, completedAt: timestamp }
 const set: SetEntry = { ...timestamps, id: 'set', workoutExerciseId: 'entry', order: 0, reps: 8, loadAdjustmentKg: -1 }
 const backup: BackupFile = {
-  app: 'strong-at-home', formatVersion: 1, exportedAt: timestamp,
+  app: 'strong-at-home', formatVersion: 2, exportedAt: timestamp,
   data: {
+    templateFolders: [],
     exercises: [{ ...timestamps, id: 'exercise', name: 'Pull-up', measurementMode: 'reps-load', archived: false }],
     workouts: [workout, { ...workout, id: 'active', completedAt: undefined }],
     workoutExercises: [{ id: 'entry', workoutId: 'workout', exerciseId: 'exercise', order: 0, exerciseNameSnapshot: 'Pull-up', measurementModeSnapshot: 'reps-load' }],
@@ -31,9 +32,25 @@ describe('backup JSON', () => {
     ['bad JSON', '{oops', /JSON/i],
     ['oversized text', ' '.repeat(20 * 1024 * 1024 + 1), /large|size/i],
     ['wrong app', JSON.stringify({ ...backup, app: 'other' }), /strong-at-home/i],
-    ['unsupported version', JSON.stringify({ ...backup, formatVersion: 2 }), /version/i],
+    ['unsupported version', JSON.stringify({ ...backup, formatVersion: 3 }), /version/i],
+    ['version 2 without folders', JSON.stringify({ ...backup, formatVersion: 2, data: { ...backup.data, templateFolders: undefined } }), /templateFolders.*array/i],
   ])('rejects %s', (_label, text, error) => {
     expect(parseBackup(text)).toEqual({ ok: false, error: expect.stringMatching(error) })
+  })
+
+  it('enforces folder record limits and validates folder fields in v2', () => {
+    const folder = { ...timestamps, id: 'folder', name: 'Strength', order: 0 }
+    const parseFolders = (templateFolders: unknown) =>
+      parseBackup(JSON.stringify({ ...backup, formatVersion: 2, data: { ...backup.data, templateFolders } }))
+    expect(parseFolders([folder]).ok).toBe(true)
+    expect(parseFolders(Array.from({ length: 1001 }, () => null)))
+      .toEqual({ ok: false, error: expect.stringMatching(/templateFolders.*at most 1000 records/i) })
+    expect(parseFolders([folder, folder]))
+      .toEqual({ ok: false, error: expect.stringMatching(/templateFolders.*duplicate record id/i) })
+    expect(parseFolders([{ ...folder, order: -1 }]))
+      .toEqual({ ok: false, error: expect.stringMatching(/folder order/i) })
+    expect(parseFolders([{ ...folder, name: 'x'.repeat(61) }]))
+      .toEqual({ ok: false, error: expect.stringMatching(/folder name.*60/i) })
   })
 
   it('enforces the 20 MiB UTF-8 limit at the boundary for multibyte text', () => {

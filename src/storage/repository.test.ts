@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { BackupData, BackupFile, Exercise, Workout } from '../domain/types'
 import { parseBackup, serializeBackup } from './backup'
-import { closeWorkoutDatabase } from './database'
+import { closeWorkoutDatabase, openWorkoutDatabase } from './database'
 import { WorkoutRepository } from './repository'
 
 const databaseNames: string[] = []
@@ -35,8 +35,8 @@ function newDatabaseName(): string {
 
 function makeBackup(data: Partial<BackupData> = {}): BackupFile {
   return {
-    app: 'strong-at-home', formatVersion: 1, exportedAt: timestamp,
-    data: { exercises: [], workouts: [], workoutExercises: [], sets: [], templates: [], ...data },
+    app: 'strong-at-home', formatVersion: 2, exportedAt: timestamp,
+    data: { exercises: [], workouts: [], workoutExercises: [], sets: [], templates: [], templateFolders: [], ...data },
   }
 }
 
@@ -342,6 +342,18 @@ describe('WorkoutRepository', () => {
     })
   })
 
+  it('imports a v1 backup without folders and retains a workout whose template no longer exists', async () => {
+    const { data, ...header } = makeBackup({ workouts: [{ ...workout, templateId: 'deleted-template' }] })
+    const text = JSON.stringify({ ...header, formatVersion: 1, data: { ...data, templateFolders: undefined } })
+    const parsed = parseBackup(text)
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.backup.data.templateFolders).toEqual([])
+
+    await repository.importBackup(parsed.backup, 'replace')
+    expect(await repository.listTemplateFolders()).toEqual([])
+    expect((await repository.getWorkout(workout.id))?.templateId).toBe('deleted-template')
+  })
+
   it('round-trips all stores through JSON replace into a fresh database', async () => {
     await repository.saveExercise(exercise)
     await repository.saveWorkout(workout)
@@ -354,10 +366,15 @@ describe('WorkoutRepository', () => {
     const middle = await repository.saveSet({ workoutExerciseId: entry.id, order: 1, reps: 6, loadAdjustmentKg: 0 })
     const completed = await repository.completeWorkout(workout.id)
     const template = await repository.createTemplateFromWorkout(workout.id, 'Repeat')
+    const folder = await repository.createTemplateFolder('Strength')
+    await repository.moveTemplateToFolder(template.id, folder.id)
+    const filedTemplate = await repository.getTemplate(template.id)
     const active = await repository.startOrResumeWorkout('Still logging')
     await repository.addExerciseToWorkout({ workoutId: active.id, exerciseId: exercise.id, order: 0 })
 
     const exported = await repository.exportBackup()
+    expect(exported.formatVersion).toBe(2)
+    expect(exported.data.templateFolders).toEqual([folder])
     const parsed = parseBackup(serializeBackup(exported))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) throw new Error(parsed.error)
@@ -367,8 +384,26 @@ describe('WorkoutRepository', () => {
     expect((await restored.exportBackup()).data).toEqual(parsed.backup.data)
     expect(await restored.getActiveWorkout()).toEqual(active)
     expect((await restored.getWorkoutDetail(completed.id))?.exercises[0].sets).toEqual([first, middle, last])
-    expect(await restored.listTemplates()).toEqual([template])
+    expect(await restored.listTemplates()).toEqual([filedTemplate])
+    expect(await restored.listTemplateFolders()).toEqual([folder])
     expect(await restored.getPreferences()).toEqual({ id: 'app', loadUnit: 'lb', defaultRestSeconds: 45, theme: 'dark' })
+  })
+
+  it('resolves a template folder from the destination on merge, but not on replace', async () => {
+    const folder = { id: 'existing-folder', name: 'Strength', order: 0, createdAt: timestamp, updatedAt: timestamp }
+    const template = { id: 'incoming-template', name: 'Circuit', exercises: [], createdAt: timestamp, updatedAt: timestamp, folderId: folder.id }
+    const incoming = makeBackup({ templates: [template] })
+    const parsed = parseBackup(JSON.stringify(incoming))
+    if (!parsed.ok) throw new Error(parsed.error)
+
+    await expect(repository.importBackup(parsed.backup, 'merge')).rejects.toThrow(/folder.*existing-folder.*not found/i)
+    expect(await repository.listTemplates()).toEqual([])
+    const db = await openWorkoutDatabase(databaseName)
+    await db.add('templateFolders', folder)
+    await expect(repository.importBackup(parsed.backup, 'replace')).rejects.toThrow(/folder.*existing-folder.*not found/i)
+    expect(await repository.listTemplateFolders()).toEqual([folder])
+    await repository.importBackup(parsed.backup, 'merge')
+    expect(await repository.getTemplate(template.id)).toEqual(template)
   })
 
   it('replaces rather than retaining records and preferences omitted from the backup', async () => {
@@ -506,6 +541,15 @@ describe('WorkoutRepository', () => {
     expect(recent?.loadAdjustmentKg).toBe(20)
   })
 
+  it.each([undefined, '  '])('persists the start-time name for a new workout with name %j', async (name) => {
+    const now = new Date(2026, 0, 1, 5)
+    const started = await repository.startOrResumeWorkout(name, now)
+
+    expect(await repository.getWorkout(started.id)).toMatchObject({
+      name: 'Early morning workout', startedAt: now.toISOString(),
+    })
+  })
+
   it('resumes one active workout instead of creating duplicates', async () => {
     const started = await repository.startOrResumeWorkout('Today')
     const resumed = await repository.startOrResumeWorkout('Ignored duplicate name')
@@ -566,6 +610,7 @@ describe('WorkoutRepository', () => {
 
     const nextWorkout = await repository.startWorkoutFromTemplate(template.id)
     expect(nextWorkout.name).toBe('Strength A Template')
+    expect((await repository.getWorkout(nextWorkout.id))?.templateId).toBe(template.id)
     const plannedExercise = (await repository.listWorkoutExercises(nextWorkout.id))[0]
     expect(plannedExercise.targetSets).toEqual(template.exercises[0].targetSets)
     expect(plannedExercise.defaultRestSeconds).toBe(90)

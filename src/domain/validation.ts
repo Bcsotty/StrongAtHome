@@ -2,6 +2,7 @@ import type {
   Exercise,
   MeasurementMode,
   SetEntryDraft,
+  TemplateFolder,
   TemplateSetTarget,
   Workout,
   WorkoutExercise,
@@ -24,6 +25,8 @@ export const MAX_REST_SECONDS = 86_400
 export const MAX_DEFAULT_REST_SECONDS = 3_600
 export const MAX_ORDER = 100_000
 export const MAX_LOAD_ADJUSTMENT_KG = 2_000
+export const MAX_TEMPLATE_NAME_LENGTH = 80
+export const MAX_TEMPLATE_FOLDER_NAME_LENGTH = 60
 
 const isNonEmpty = (value: string | undefined): boolean => Boolean(value?.trim())
 const isTimestamp = (value: string | undefined): boolean =>
@@ -137,6 +140,19 @@ export function validateWorkoutTemplate(template: WorkoutTemplate): string[] {
     checkDefaultRest(issues, exercise.defaultRestSeconds)
     checkTargets(issues, exercise.targetSets)
   }
+  return issues
+}
+
+export function validateTemplateFolder(folder: TemplateFolder): string[] {
+  const issues: string[] = []
+  if (!isNonEmpty(folder.id)) issues.push('Template folder ID is required.')
+  if (!isNonEmpty(folder.name)) issues.push('Folder name is required.')
+  else if (folder.name.length > MAX_TEMPLATE_FOLDER_NAME_LENGTH) {
+    issues.push(`Folder name must be at most ${MAX_TEMPLATE_FOLDER_NAME_LENGTH} characters.`)
+  }
+  checkWholeNumber(issues, folder.order, 0, MAX_ORDER,
+    'Folder order must be a non-negative integer.', `Folder order must be at most ${MAX_ORDER}.`)
+  if (!isTimestamp(folder.createdAt) || !isTimestamp(folder.updatedAt)) issues.push('Folder timestamps must be valid dates.')
   return issues
 }
 

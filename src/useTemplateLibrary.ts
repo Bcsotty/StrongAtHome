@@ -52,7 +52,7 @@ export function useTemplateLibrary(repository: WorkoutRepository) {
 
   const actions = useMemo(() => ({
     startEmptyWorkout: () => attempt(() => repository.startOrResumeWorkout(), 'Could not start the workout. Please try again.', false),
-    startFromTemplate: (templateId: string) => attempt(() => repository.startWorkoutFromTemplate(templateId), 'Could not start this template. Please try again.', false),
+    startFromTemplate: (templateId: string) => attempt(() => repository.startWorkoutFromTemplate(templateId, undefined, { seedPlannedSets: true }), 'Could not start this template. Please try again.', false),
     createFolder: (name: string) => attempt(() => repository.createTemplateFolder(name), 'Could not create the folder.'),
     renameFolder: (id: string, name: string) => attempt(() => repository.renameTemplateFolder(id, name), 'Could not rename the folder.'),
     deleteFolder: (id: string) => attempt(() => repository.deleteTemplateFolder(id), 'Could not delete the folder.'),

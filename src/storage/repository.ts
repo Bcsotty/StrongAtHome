@@ -15,6 +15,7 @@ import type {
   SetEntryDraft,
   TemplateFolder,
   TemplateInput,
+  TemplateSetTarget,
   TemplateSummary,
   ThemePreference,
   Workout,
@@ -30,7 +31,7 @@ import {
 import { autoWorkoutName } from '../domain/workoutNames'
 import { normalizeBackup } from './backup'
 import { openWorkoutDatabase } from './database'
-import { SetRepository } from './setRepository'
+import { SetRepository, type SetCompletionValues } from './setRepository'
 import { TemplateRepository } from './templateRepository'
 import { compareOrder, historyStores, newestCompletionFirst, type PreviousSetOptions } from './workoutHistory'
 
@@ -695,6 +696,14 @@ export class WorkoutRepository {
   async saveTheme(theme: ThemePreference): Promise<void> {
     const preferences = await this.getPreferences()
     await (await this.database()).put('preferences', { ...preferences, theme })
+  }
+
+  addPlannedSet(workoutExerciseId: string, values?: TemplateSetTarget): Promise<SetEntry> {
+    return this.sets.addPlannedSet(workoutExerciseId, values)
+  }
+
+  setSetCompletion(setId: string, completed: boolean, values?: SetCompletionValues): Promise<SetEntry> {
+    return this.sets.setSetCompletion(setId, completed, values)
   }
 
   getRecentSetForExercise(exerciseId: string): Promise<SetEntry | undefined> {

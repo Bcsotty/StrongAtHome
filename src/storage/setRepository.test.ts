@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { Exercise, Workout } from '../domain/types'
+import { DomainValidationError } from '../domain/validation'
 import { closeWorkoutDatabase } from './database'
 import { WorkoutRepository } from './repository'
 import { SetRepository } from './setRepository'
@@ -90,4 +91,65 @@ it('looks up each requested exercise in the batch using the same history rules',
     [exercise.id]: [entry], [other.id]: [otherSet], missing: [],
   })
   expect(await repository.listPreviousSetsForExercises([other.id], { excludeWorkoutId: old.workoutId })).toEqual({ [other.id]: [] })
+})
+
+it('appends planned sets after the highest order, even for overlapping appends', async () => {
+  await repository.saveExercise(exercise)
+  await repository.saveWorkout(workout)
+  const entry = await addExercise()
+  const logged = await repository.saveSet({ workoutExerciseId: entry.id, order: 4, reps: 8 })
+
+  const [first, second] = await Promise.all([
+    repository.addPlannedSet(entry.id),
+    repository.addPlannedSet(entry.id, { reps: 6, loadAdjustmentKg: -5, restSecondsAfter: 0 }),
+  ])
+
+  expect(first).toMatchObject({ order: 5, restSecondsAfter: 90 })
+  expect(first.completedAt).toBeUndefined()
+  expect(second).toMatchObject({ order: 6, reps: 6, loadAdjustmentKg: -5, restSecondsAfter: 0 })
+  expect(second.completedAt).toBeUndefined()
+  expect(await repository.listSets(entry.id)).toEqual([logged, first, second])
+})
+
+it('uses the exercise rest before the preference, including a zero rest', async () => {
+  await repository.saveExercise(exercise)
+  await repository.saveWorkout(workout)
+  await repository.saveDefaultRestSeconds(75)
+  const entry = await addExercise()
+  expect(await repository.addPlannedSet(entry.id)).toMatchObject({ order: 0, restSecondsAfter: 75 })
+  await repository.saveWorkoutExercise({ ...entry, defaultRestSeconds: 0 })
+  expect(await repository.addPlannedSet(entry.id)).toMatchObject({ order: 1, restSecondsAfter: 0 })
+})
+
+it.each([
+  ['reps-load', 'Enter a whole-number rep count greater than zero.', { reps: 8, loadAdjustmentKg: 2 }],
+  ['time-load', 'Enter a duration in whole seconds greater than zero.', { durationSeconds: 35, loadAdjustmentKg: 2 }],
+] as const)('validates required fields on completion for %s and allows unchecking', async (measurementMode, message, values) => {
+  await repository.saveExercise({ ...exercise, measurementMode })
+  await repository.saveWorkout(workout)
+  const entry = await addExercise()
+  const planned = await repository.addPlannedSet(entry.id, { restSecondsAfter: 0 })
+
+  const rejected = repository.setSetCompletion(planned.id, true)
+  await expect(rejected).rejects.toBeInstanceOf(DomainValidationError)
+  await expect(rejected).rejects.toThrow(message)
+  expect(await repository.listSets(entry.id)).toEqual([planned])
+
+  const completed = await repository.setSetCompletion(planned.id, true, values)
+  expect(completed).toMatchObject({ ...values, id: planned.id, restSecondsAfter: 0, completedAt: completed.updatedAt })
+  expect(completed.completedAt).toEqual(expect.any(String))
+  const unchecked = await repository.setSetCompletion(planned.id, false, { loadAdjustmentKg: undefined })
+  expect(unchecked.completedAt).toBeUndefined()
+  expect(unchecked.loadAdjustmentKg).toBeUndefined()
+  expect(await repository.listSets(entry.id)).toEqual([unchecked])
+})
+
+it('refuses planned-row changes in a completed workout', async () => {
+  await repository.saveExercise(exercise)
+  const entry = await saveSession('finished', 1, 2)
+  const logged = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 8 })
+
+  await expect(repository.addPlannedSet(entry.id)).rejects.toThrow(/workout.*completed/i)
+  await expect(repository.setSetCompletion(logged.id, false)).rejects.toThrow(/workout.*completed/i)
+  expect(await repository.listSets(entry.id)).toEqual([logged])
 })

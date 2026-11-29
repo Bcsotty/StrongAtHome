@@ -1,4 +1,4 @@
-import type { IDBPDatabase, IDBPTransaction } from 'idb'
+import type { IDBPDatabase, IDBPTransaction, StoreNames } from 'idb'
 import type { SetEntry, Workout, WorkoutExercise } from '../domain/types'
 import type { openWorkoutDatabase } from './database'
 
@@ -6,7 +6,8 @@ export const historyStores = ['workouts', 'workoutExercises', 'sets'] as const
 export const compareOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
 
 type DatabaseSchema = Awaited<ReturnType<typeof openWorkoutDatabase>> extends IDBPDatabase<infer Schema> ? Schema : never
-type HistoryTransaction = IDBPTransaction<DatabaseSchema, typeof historyStores, 'readonly' | 'readwrite'>
+export type HistoryStores = ArrayLike<StoreNames<DatabaseSchema>>
+export type HistoryTransaction<Stores extends HistoryStores> = IDBPTransaction<DatabaseSchema, Stores, 'readonly' | 'readwrite'>
 export type PreviousSetOptions = { excludeWorkoutId?: string }
 
 function completionSortTime(workout: Workout): number {
@@ -19,8 +20,8 @@ export function newestCompletionFirst(a: Workout, b: Workout): number {
 }
 
 /** Shares the caller's transaction for reads and for atomic planned-row seeding. */
-export async function readPreviousSets(
-  tx: Pick<HistoryTransaction, 'objectStore'>, exerciseIds: string[], options?: PreviousSetOptions,
+export async function readPreviousSets<Stores extends HistoryStores>(
+  tx: HistoryTransaction<Stores>, exerciseIds: string[], options?: PreviousSetOptions,
 ): Promise<Record<string, SetEntry[]>> {
   const exercises = tx.objectStore('workoutExercises').index('by-exercise')
   const sets = tx.objectStore('sets').index('by-workout-exercise')

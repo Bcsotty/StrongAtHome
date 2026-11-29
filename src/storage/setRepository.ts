@@ -1,8 +1,36 @@
 import { createId, nowIso } from '../domain/ids'
-import type { SetEntry, SetEntryDraft } from '../domain/types'
+import type { SetEntry, SetEntryDraft, TemplateSetTarget, WorkoutExercise } from '../domain/types'
 import { assertValid, validateSetEntry } from '../domain/validation'
 import { openWorkoutDatabase } from './database'
-import { compareOrder, historyStores, readPreviousSets, type PreviousSetOptions } from './workoutHistory'
+import { compareOrder, historyStores, readPreviousSets, type HistoryStores, type HistoryTransaction, type PreviousSetOptions } from './workoutHistory'
+
+export type SetCompletionValues = Pick<TemplateSetTarget, 'reps' | 'durationSeconds' | 'loadAdjustmentKg'>
+
+function buildPlannedSet(
+  exercise: WorkoutExercise, order: number, values: TemplateSetTarget | undefined, restPreference: number | undefined, timestamp: string,
+): SetEntry {
+  const entry: SetEntry = {
+    id: createId(),
+    workoutExerciseId: exercise.id,
+    order,
+    reps: values?.reps,
+    durationSeconds: values?.durationSeconds,
+    loadAdjustmentKg: values?.loadAdjustmentKg,
+    restSecondsAfter: values?.restSecondsAfter ?? exercise.defaultRestSeconds ?? restPreference ?? 90,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }
+  return assertValid(entry, (value) => validateSetEntry(value, exercise.measurementModeSnapshot))
+}
+
+async function requireActiveExercise<Stores extends HistoryStores>(tx: HistoryTransaction<Stores>, id: string): Promise<WorkoutExercise> {
+  const exercise = await tx.objectStore('workoutExercises').get(id)
+  if (!exercise) throw new Error('Workout exercise not found.')
+  const workout = await tx.objectStore('workouts').get(exercise.workoutId)
+  if (!workout) throw new Error('Workout not found.')
+  if (workout.completedAt !== undefined) throw new Error('This workout is already completed.')
+  return exercise
+}
 
 export class SetRepository {
   private readonly databaseName?: string
@@ -69,6 +97,37 @@ export class SetRepository {
       await done.catch(() => {})
       throw error
     }
+  }
+
+  async addPlannedSet(workoutExerciseId: string, values?: TemplateSetTarget): Promise<SetEntry> {
+    const tx = (await this.database()).transaction([...historyStores, 'preferences'], 'readwrite')
+    const done = tx.done
+    void done.catch(() => {})
+    const exercise = await requireActiveExercise(tx, workoutExerciseId)
+    const store = tx.objectStore('sets')
+    const [siblings, preferences] = await Promise.all([
+      store.index('by-workout-exercise').getAll(workoutExerciseId),
+      tx.objectStore('preferences').get('app'),
+    ])
+    const order = siblings.reduce((max, set) => Math.max(max, set.order), -1) + 1
+    const set = buildPlannedSet(exercise, order, values, preferences?.defaultRestSeconds, nowIso())
+    await Promise.all([store.add(set), done])
+    return set
+  }
+
+  async setSetCompletion(setId: string, completed: boolean, values?: SetCompletionValues): Promise<SetEntry> {
+    const tx = (await this.database()).transaction(historyStores, 'readwrite')
+    const done = tx.done
+    void done.catch(() => {})
+    const store = tx.objectStore('sets')
+    const set = await store.get(setId)
+    if (!set) throw new Error('Set not found. It may already have been deleted.')
+    const exercise = await requireActiveExercise(tx, set.workoutExerciseId)
+    const timestamp = nowIso()
+    const updated: SetEntry = { ...set, ...values, completedAt: completed ? timestamp : undefined, updatedAt: timestamp }
+    assertValid(updated, (value) => validateSetEntry(value, exercise.measurementModeSnapshot))
+    await Promise.all([store.put(updated), done])
+    return updated
   }
 
   async listPreviousSets(exerciseId: string, options?: PreviousSetOptions): Promise<SetEntry[]> {

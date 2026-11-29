@@ -641,6 +641,27 @@ describe('WorkoutRepository', () => {
     expect((await repository.exportBackup()).data).toEqual(before)
   })
 
+  it('excludes planned rows from completed history, personal bests, summaries, and recent-set prefill', async () => {
+    await repository.saveExercise(exercise)
+    await repository.saveWorkout(workout)
+    const entry = await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
+    const logged = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5, loadAdjustmentKg: 2 })
+    const planned = await repository.saveSet({ workoutExerciseId: entry.id, order: 1, reps: 20, loadAdjustmentKg: 10 })
+    const later = new Date(Date.parse(logged.createdAt) + 1).toISOString()
+    await repository.updateSet({ ...planned, createdAt: later, completedAt: undefined })
+    expect(await repository.listSets(entry.id)).toHaveLength(2)
+    expect((await repository.getWorkoutDetail(workout.id))?.exercises[0].sets).toHaveLength(2)
+    await repository.completeWorkout(workout.id)
+
+    expect(await repository.listCompletedWorkoutSummaries()).toMatchObject([{ setCount: 1 }])
+    expect(await repository.getExercisePersonalBests(exercise.id)).toEqual({
+      completedSetCount: 1, totalReps: 5, maxReps: 5, greatestLoadAdjustmentKg: 2,
+    })
+    expect(await repository.getRecentSetForExercise(exercise.id)).toEqual(logged)
+    expect(await repository.getExerciseHistory(exercise.id)).toMatchObject([{ sets: [logged] }])
+    expect(await repository.getWorkoutDetail(workout.id)).toMatchObject({ exercises: [{ sets: [logged] }] })
+  })
+
   it('returns the most recent set only from a completed workout', async () => {
     await repository.saveExercise(exercise)
     const active = await repository.startOrResumeWorkout('Current')

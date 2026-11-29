@@ -2,7 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { AppPreferences, Exercise, SetEntry, TemplateFolder, Workout, WorkoutExercise, WorkoutTemplate } from '../domain/types'
 
 export const DATABASE_NAME = 'strong-at-home'
-export const DATABASE_VERSION = 4
+export const DATABASE_VERSION = 5
 
 interface StrongAtHomeDatabase extends DBSchema {
   exercises: {
@@ -77,6 +77,23 @@ export function openWorkoutDatabase(name = DATABASE_NAME): Promise<IDBPDatabase<
         const folders = db.createObjectStore('templateFolders', { keyPath: 'id' })
         folders.createIndex('by-order', 'order')
         tx.objectStore('workouts').createIndex('by-template', 'templateId')
+      }
+
+      if (oldVersion < 5) {
+        const backfillCompletedSets = async () => {
+          for await (const cursor of tx.objectStore('sets')) {
+            const set = cursor.value
+            if (set.completedAt === undefined) await cursor.update({ ...set, completedAt: set.createdAt })
+          }
+        }
+        void tx.done.catch(() => {})
+        void backfillCompletedSets().catch(() => {
+          try {
+            tx.abort()
+          } catch {
+            // A failed IndexedDB request may have already aborted the upgrade.
+          }
+        })
       }
     },
   })

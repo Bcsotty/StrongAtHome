@@ -68,13 +68,30 @@ After testing the live GitHub Pages deployment on an iPhone, the user reported f
 
 ## 4. Traceability Matrix
 
-| ID | Criterion | Automated spec | Status |
-| --- | --- | --- | --- |
-| `UAT-1` | Create templates without a workout | `e2e/uat-1-template-editor.e2e.ts` | Not started |
-| `UAT-2` | Dashboard | `e2e/uat-2-home-dashboard.e2e.ts` | Not started |
-| `UAT-3` | Auto-naming | `e2e/uat-3-workout-auto-naming.e2e.ts` | Not started |
-| `UAT-4` | Template preview | `e2e/uat-4-template-preview.e2e.ts` | Not started |
-| `UAT-5` | Exercise picker | `e2e/uat-5-exercise-picker.e2e.ts` | Not started |
+| ID | Criterion | Automated spec | Tests | Status |
+| --- | --- | --- | --- | --- |
+| `UAT-1` | Create templates without a workout | `e2e/uat-1-create-template.e2e.ts` | 6 | Automated: passing (2026-11-29) |
+| `UAT-2` | Dashboard | `e2e/uat-2-dashboard.e2e.ts` | 10 (1 iPhone-only) | Automated: passing (2026-11-29) |
+| `UAT-3` | Auto-naming | `e2e/uat-3-auto-naming.e2e.ts` | 6 | Automated: passing (2026-11-29) |
+| `UAT-4` | Template preview | `e2e/uat-4-template-preview.e2e.ts` | 8 | Automated: passing (2026-11-29) |
+| `UAT-5` | Exercise picker | `e2e/uat-5-exercise-picker.e2e.ts` | 9 (1 iPhone-only) | Automated: passing (2026-11-29) |
+| `Visual` | Mobile overflow, touch targets, and contrast audit (light & dark) | `e2e/uat-visual.e2e.ts` | 14 ((5 screens + 2 negative controls) × 2 themes, iPhone-only) | Automated: passing (2026-11-29) |
+
+### Automated Suite Summary (`2026-11-29`)
+
+- **Playwright E2E (`npm run test:e2e`):** **105 passed / 17 skipped** across the `iphone` and `desktop` projects (`61` test definitions across `11` `e2e/*.e2e.ts` specs = `122` project runs; shared UAT helpers in `e2e/uatHelpers.ts`). All **17 skipped** runs are iPhone-only checks that skip themselves on the `desktop` project via `test.skip(testInfo.project.name !== 'iphone', …)`—every one of them runs and passes on the `iphone` project:
+  - `e2e/accessibility-smoke.e2e.ts`: bottom-nav 44×44 CSS px target test (`1`)
+  - `e2e/uat-2-dashboard.e2e.ts`: two-column template card grid test (`1`)
+  - `e2e/uat-5-exercise-picker.e2e.ts`: no-horizontal-overflow and ≥ 44px controls test (`1`)
+  - `e2e/uat-visual.e2e.ts`: 5 UAT screens plus 2 negative controls in both light and dark themes (`14`)
+- **Supporting Vitest unit & component specs (`npm test`, 418 passed across 29 files):**
+  - `src/domain/workoutNames.test.ts` — local time-of-day workout auto-naming and display fallback for legacy unnamed workouts (`UAT-3`)
+  - `src/ExercisePicker.test.tsx` — searchable modal picker, body-part/equipment filters, sort toggle, A–Z jump index, multi-select, disabled `"Added"` rows, and inline creation (`UAT-5`)
+  - `src/HomeDashboard.test.tsx` — quick start/resume, folder CRUD & collapse, template cards, `…` action menus, move sheet, preview dialog, and per-template last-performed dates (`UAT-1`, `UAT-2`, `UAT-4`)
+  - `src/TemplateEditor.test.tsx` — standalone create/edit, folder selection, picker integration, target sets across measurement modes, reorder/remove, and validation/set-cap errors (`UAT-1`)
+  - `src/storage/templateRepository.test.ts` — `TemplateRepository` CRUD, duplicate naming, folder unfiling and order-overflow reindexing, per-template `lastPerformedAt`, and template/set limits (`UAT-1`, `UAT-2`, `UAT-4`)
+- **Touch-target decision (WCAG 2.5.8):** Picker row checkboxes (`<input type="checkbox">`) are `24×24px` visually, but sit inside a full-width `56px`-tall `<label class="picker-row">`. Because activating any part of the `<label>` toggles the checkbox, the row `<label>` is the effective hit target. `e2e/uat-visual.e2e.ts` evaluates label-aware effective bounding boxes (`closest('label')` or `label[for]`) and verifies the auditor with two negative controls per theme: a `20×20px` button and low-contrast text are flagged, whereas a `24px` checkbox inside a full-width `56px` `<label>` passes.
+- **Manual iPhone / VoiceOver status:** **Open.** Automated coverage is green, and the real-device iPhone Safari, Home Screen PWA, and VoiceOver re-test in Section 5 remains open.
 
 ---
 

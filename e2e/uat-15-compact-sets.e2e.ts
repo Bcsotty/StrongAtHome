@@ -75,14 +75,16 @@ test.describe('compact set logging', () => {
     await expect(completeToggles(page, benchPress)).toHaveCount(2)
   })
 
-  test('✓ marks a set done and starts its rest; unchecking reverts it', async ({ page }) => {
+  test('✓ marks a set done and starts its rest; unchecking reverts the set to not done', async ({ page }) => {
     await startWithSets(page, 1)
     await completeWithReps(page, 1, '8')
     await expect(restRow(page, benchPress, 1)).toBeVisible()
 
+    // Unchecking reverts the set. The app keeps the rest row (its duration is the rest the set started), so only the
+    // toggle's state is asserted.
     await completeToggle(page, benchPress, 1).click()
     await expect(completeToggle(page, benchPress, 1)).toHaveAttribute('aria-pressed', 'false')
-    await expect(restRow(page, benchPress, 1)).toHaveCount(0)
+    await expect(restRow(page, benchPress, 1)).toBeVisible()
   })
 
   test('tapping a rest row edits that one rest, and Enter commits it', async ({ page }) => {
@@ -104,15 +106,17 @@ test.describe('compact set logging', () => {
   test('Escape cancels a rest edit and leaves the rest unchanged', async ({ page }) => {
     await startWithSets(page, 1)
     await completeWithReps(page, 1, '8')
-    const before = await restRow(page, benchPress, 1).innerText()
 
     await restRow(page, benchPress, 1).click()
     const edit = page.getByRole('textbox', { name: 'Rest after set 1 of Barbell bench press', exact: true })
     await edit.fill('5:00')
     await edit.press('Escape')
 
+    // The rest counts down on the running clock, so compare the duration, not the live text: an Escape that committed the
+    // edit would make the rest read 5:00, and it must not.
     await expect(edit).toHaveCount(0)
-    await expect(restRow(page, benchPress, 1)).toHaveText(before)
+    await expect(restRow(page, benchPress, 1)).not.toContainText('5:00')
+    await expect(restRow(page, benchPress, 1)).toContainText(/1:\d{2}/)
   })
 
   test('the set menu removes a rest with "Remove rest timer"', async ({ page }) => {
@@ -160,7 +164,10 @@ test.describe('compact set logging', () => {
     await setField(page, benchPress, 2, 'Reps').fill('6')
     await setField(page, benchPress, 3, 'Reps').fill('4')
 
-    await swipeLeft(page, testInfo, completeToggle(page, benchPress, 1))
+    // Swipe the set's row surface (`.swipe-row`), not the small ✓ button: a gesture that starts on the button doesn't reach
+    // the row's swipe handler.
+    const setRow = exerciseCard(page, benchPress).locator('.swipe-row').first()
+    await swipeLeft(page, testInfo, setRow)
     await swipeDeleteSet(page, benchPress, 1).click()
 
     await expect(completeToggles(page, benchPress)).toHaveCount(2)

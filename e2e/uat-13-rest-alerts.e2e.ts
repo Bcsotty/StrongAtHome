@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { addExercise, benchPress, goHome, logRepsSet, openNav, pinClock, startEmptyWorkout } from './helpers'
+﻿import { expect, test, type Page } from '@playwright/test'
+import { addExercise, benchPress, goHome, logRepsSet, openNav, setClockStart, startEmptyWorkout } from './helpers'
 
 /*
  * UAT-13: when a rest countdown reaches 0 while the app is open, a chime plays (Settings toggle, on by default) and the
@@ -7,7 +7,7 @@ import { addExercise, benchPress, goHome, logRepsSet, openNav, pinClock, startEm
  * "Rest finished — <exercise>" is shown if the app is hidden but still running. The chime does not play on Skip.
  *
  * Web Audio and the Notification API are stubbed before the app loads. The spec asserts the recorded calls, not internals.
- * iOS delivery to a suspended or closed PWA is out of scope (needs Web Push; see docs/UAT.md §3).
+ * iOS delivery to a suspended or closed PWA is out of scope (needs Web Push; see docs/UAT.md Â§3).
  */
 
 const start = new Date('2026-11-29T09:00:00-05:00')
@@ -127,7 +127,7 @@ test.describe('rest alerts', () => {
   })
 
   test('the chime plays once when a rest reaches 0 while the app is visible', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startRestingWorkout(page)
     // A key press unlocks the audio context (first pointerdown/keydown), without touching any control.
     await page.keyboard.press('Shift')
@@ -143,7 +143,7 @@ test.describe('rest alerts', () => {
   })
 
   test('Skip ends the rest with no chime and no "Rest finished" announcement', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startRestingWorkout(page)
     await page.keyboard.press('Shift')
     const before = (await alerts(page)).oscillators
@@ -161,7 +161,7 @@ test.describe('rest alerts', () => {
   test('a hidden app with notifications enabled shows one "Rest finished — <exercise>" notification', async ({ page }) => {
     await treatAsInstalledIosApp(page)
     await seedRestSettings(page, { sound: true, notifications: true })
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startRestingWorkout(page)
     await hideApp(page)
     await page.clock.runFor(180_000)
@@ -174,7 +174,7 @@ test.describe('rest alerts', () => {
   })
 
   test('notifications are off by default, so a hidden app shows none', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startRestingWorkout(page)
     await hideApp(page)
     await page.clock.runFor(180_000)
@@ -217,7 +217,7 @@ test.describe('rest alerts', () => {
 
   test('with sound turned off in Settings, the chime does not play at 0', async ({ page }) => {
     await seedRestSettings(page, { sound: false, notifications: false })
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startRestingWorkout(page)
     await page.keyboard.press('Shift')
     const before = (await alerts(page)).oscillators

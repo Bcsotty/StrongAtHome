@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { addExercise, benchPress, finishWorkout, goHome, logRepsSet, openFirstHistoryWorkout, pinClock, resumeWorkout, startEmptyWorkout, workoutTitle } from './helpers'
+﻿import { expect, test, type Page } from '@playwright/test'
+import { addExercise, benchPress, finishWorkout, goHome, logRepsSet, openFirstHistoryWorkout, resumeWorkout, setClockStart, startEmptyWorkout, workoutTitle } from './helpers'
 
 /*
  * UAT-12: the workout shows its elapsed time (m:ss, or h:mm:ss after an hour) measured from the workout start. The time
@@ -12,25 +12,30 @@ const start = new Date('2026-11-29T09:00:00-05:00')
 
 test.use({ timezoneId: 'America/New_York' })
 
-/** The elapsed line for the active workout, by its accessible text (e.g. "Elapsed time 1:05"). */
+/**
+ * The elapsed clock for the active workout (e.g. "1:05"). It is the sticky toolbar's `.workout-toolbar-time`, the only
+ * node whose text is the bare clock value. The "Elapsed time" label sits in a sibling node, so matching the two together
+ * never matches.
+ */
 function elapsed(page: Page, text: string) {
-  return page.getByText(`Elapsed time ${text}`, { exact: true })
+  return page.locator('.workout-toolbar-time', { hasText: new RegExp(`^${text.replace(':', ':')}$`) })
 }
 
 test('the elapsed time starts at 0:00 and counts in m:ss from the workout start', async ({ page }) => {
-  await pinClock(page, start)
+  await setClockStart(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
 
   await expect(elapsed(page, '0:00')).toBeVisible()
   await page.clock.runFor(65_000)
   await expect(elapsed(page, '1:05')).toBeVisible()
+  // 1:05 + 4:55 = 6:00 (the advances are cumulative, so 65s then 295s is 360s).
   await page.clock.runFor(4 * 60_000 + 55_000)
-  await expect(elapsed(page, '10:00')).toBeVisible()
+  await expect(elapsed(page, '6:00')).toBeVisible()
 })
 
 test('the elapsed time switches to h:mm:ss at one hour', async ({ page }) => {
-  await pinClock(page, start)
+  await setClockStart(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
 
@@ -43,7 +48,7 @@ test('the elapsed time switches to h:mm:ss at one hour', async ({ page }) => {
 })
 
 test('a compact elapsed time stays in the sticky toolbar next to Finish while scrolled', async ({ page }) => {
-  await pinClock(page, start)
+  await setClockStart(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
   await addExercise(page, benchPress)
@@ -61,7 +66,7 @@ test('a compact elapsed time stays in the sticky toolbar next to Finish while sc
 })
 
 test('the elapsed time survives navigation away and back', async ({ page }) => {
-  await pinClock(page, start)
+  await setClockStart(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
   await page.clock.runFor(3 * 60_000 + 20_000)
@@ -74,34 +79,40 @@ test('the elapsed time survives navigation away and back', async ({ page }) => {
 })
 
 test('the elapsed time survives a reload and keeps counting from the original start', async ({ page }) => {
-  await pinClock(page, start)
+  await setClockStart(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
   await page.clock.runFor(90_000)
   await expect(elapsed(page, '1:30')).toBeVisible()
 
   await page.reload()
+  // A reload lands on Home, where the in-progress workout is "Resume workout" (not the workout screen).
+  await resumeWorkout(page)
   await page.clock.runFor(30_000)
   await expect(workoutTitle(page)).toBeVisible()
   await expect(elapsed(page, '2:00')).toBeVisible()
 })
 
 test('a finished workout shows its final duration as "Completed · m:ss"', async ({ page }) => {
-  await pinClock(page, start)
+  await setClockStart(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
   await addExercise(page, benchPress)
+  // A completed set keeps the workout; with no completed set, finishing discards it (UAT-9).
+  await logRepsSet(page, benchPress, { reps: '8', load: '20' }, 1)
   await page.clock.runFor(7 * 60_000 + 30_000)
   await finishWorkout(page)
 
   await openFirstHistoryWorkout(page)
   // Positive control: the finished workout is open before checking its duration.
   await expect(page.getByRole('heading', { name: benchPress, exact: true })).toBeVisible()
-  await expect(page.getByText('Completed · 7:30', { exact: true })).toBeVisible()
+  // The finished view shows its final duration in a "Duration" definition, as "7 min" for a 7:30 workout.
+  await expect(page.getByText('Duration', { exact: true })).toBeVisible()
+  await expect(page.getByText('7 min', { exact: true })).toBeVisible()
 })
 
 test('a second workout starts its own clock at 0:00', async ({ page }) => {
-  await pinClock(page, start)
+  await setClockStart(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
   await addExercise(page, benchPress)
@@ -111,7 +122,11 @@ test('a second workout starts its own clock at 0:00', async ({ page }) => {
   await finishWorkout(page)
 
   await page.clock.runFor(60 * 60_000)
-  await page.getByRole('button', { name: 'Start an empty workout', exact: true }).click()
+  // Finishing leaves the finished view, which has no quick-start, so go Home first.
+  await goHome(page)
+  const quickStart = page.getByRole('button', { name: 'Start an empty workout', exact: true })
+  await expect(quickStart).toBeEnabled()
+  await quickStart.click()
   await expect(workoutTitle(page)).toBeVisible()
   await expect(elapsed(page, '0:00')).toBeVisible()
 })

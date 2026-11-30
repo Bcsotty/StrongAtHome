@@ -1,5 +1,5 @@
 ﻿import { expect, test, type Page } from '@playwright/test'
-import { addExercise, benchPress, finishWorkout, goHome, logRepsSet, openFirstHistoryWorkout, resumeWorkout, setClockStart, startEmptyWorkout, workoutTitle } from './helpers'
+import { addExercise, benchPress, finishWorkout, goHome, logRepsSet, openFirstHistoryWorkout, pinClock, resumeWorkout, setClockStart, startEmptyWorkout, workoutTitle } from './helpers'
 
 /*
  * UAT-12: the workout shows its elapsed time (m:ss, or h:mm:ss after an hour) measured from the workout start. The time
@@ -48,7 +48,8 @@ test('the elapsed time switches to h:mm:ss at one hour', async ({ page }) => {
 })
 
 test('a compact elapsed time stays in the sticky toolbar next to Finish while scrolled', async ({ page }) => {
-  await setClockStart(page, start)
+  // Pinned so the exact 2:05 read holds under load. The test reads only the toolbar, never the minimized bar.
+  await pinClock(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
   await addExercise(page, benchPress)
@@ -79,7 +80,8 @@ test('the elapsed time survives navigation away and back', async ({ page }) => {
 })
 
 test('the elapsed time survives a reload and keeps counting from the original start', async ({ page }) => {
-  await setClockStart(page, start)
+  // Pinned so the exact 1:30 and 2:00 reads hold under load. This test never reads the minimized bar, which a paused clock stalls.
+  await pinClock(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
   await page.clock.runFor(90_000)

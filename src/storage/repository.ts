@@ -26,10 +26,11 @@ import type {
 } from '../domain/types'
 import {
   assertTemplateExerciseLimits, assertTotalTemplateTargetSets, assertValid, MAX_DEFAULT_REST_SECONDS, MAX_TEMPLATE_NAME_LENGTH,
-  validateExercise, validateSetEntry, validateWorkout, validateWorkoutExercise,
+  validateExercise, validateWorkout, validateWorkoutExercise,
 } from '../domain/validation'
 import { autoWorkoutName } from '../domain/workoutNames'
 import { normalizeBackup } from './backup'
+import { validateImportedWorkoutRows } from './backupImportValidation'
 import { openWorkoutDatabase } from './database'
 import { SetRepository, type FinishWorkoutResult, type SetCompletionValues, type SetCounts } from './setRepository'
 import { TemplateRepository } from './templateRepository'
@@ -302,23 +303,7 @@ export class WorkoutRepository {
       })
       const preferences = clampRestPreference(mode === 'merge' ? mergePreferences(existingPreferences, data.preferences) : data.preferences)
 
-      let activeCount = 0
-      for (const workout of workouts.values()) {
-        if (workout.completedAt === undefined && ++activeCount > 1) {
-          throw new Error('Cannot import: only one in-progress workout is allowed.')
-        }
-      }
-      for (const entry of entries.values()) {
-        if (!workouts.has(entry.workoutId)) throw new Error(`Workout "${entry.workoutId}" not found for entry "${entry.id}".`)
-      }
-      for (const set of sets.values()) {
-        const entry = entries.get(set.workoutExerciseId)
-        if (!entry) throw new Error(`Workout exercise "${set.workoutExerciseId}" not found for set "${set.id}".`)
-        if (set.completedAt === undefined && workouts.get(entry.workoutId)?.completedAt !== undefined) {
-          throw new Error(`Set "${set.id}" in a completed workout must be marked complete.`)
-        }
-        assertValid(set, (record) => validateSetEntry(record, entry.measurementModeSnapshot))
-      }
+      validateImportedWorkoutRows(workouts, entries, sets.values())
 
       const folderIds = new Set([...existingFolderIds, ...data.templateFolders.map(({ id }) => id)])
       let totalTemplateTargetSets = 0

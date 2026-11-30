@@ -1,9 +1,10 @@
 import { createId, nowIso } from '../domain/ids'
 import type { SetEntry, SetEntryDraft, TemplateSetTarget, Workout, WorkoutExercise } from '../domain/types'
-import { assertValid, validateSetEntry, validateWorkout } from '../domain/validation'
+import { assertValid, MAX_SETS_PER_WORKOUT_EXERCISE, validateSetEntry, validateWorkout } from '../domain/validation'
 import { usesLoad, usesReps, usesTime } from '../measurement'
 import { openWorkoutDatabase } from './database'
 import { compareOrder, historyStores, readPreviousSets, type HistoryStores, type HistoryTransaction, type PreviousSetOptions } from './workoutHistory'
+import { assertWorkoutSetLimits, countWorkoutSets } from './workoutSetLimits'
 
 export type SetCompletionValues = Pick<TemplateSetTarget, 'reps' | 'durationSeconds' | 'loadAdjustmentKg'>
 export type SetCounts = { incomplete: number; completed: number }
@@ -45,9 +46,10 @@ function buildPlannedSet(
 
 /** Builds and validates rows before the caller queues any writes. */
 export function buildSeededSets(
-  exercise: WorkoutExercise, previous: SetEntry[], restPreference: number | undefined, timestamp: string, targets?: TemplateSetTarget[],
+  exercise: WorkoutExercise, previous: SetEntry[], restPreference: number | undefined, timestamp: string,
+  remaining: number, targets?: TemplateSetTarget[],
 ): SetEntry[] {
-  const count = Math.max(1, targets?.length ?? previous.length)
+  const count = Math.min(Math.max(1, targets?.length ?? previous.length), MAX_SETS_PER_WORKOUT_EXERCISE, remaining)
   const mode = exercise.measurementModeSnapshot
   return Array.from({ length: count }, (_, order) => {
     const target = targets?.[order]
@@ -81,20 +83,28 @@ export class SetRepository {
     return openWorkoutDatabase(this.databaseName)
   }
 
-  private async writeSet(entry: SetEntry): Promise<SetEntry> {
-    const tx = (await this.database()).transaction(['workoutExercises', 'sets'], 'readwrite')
+  private async writeSet(entry: SetEntry, adding = false): Promise<SetEntry> {
+    const tx = (await this.database()).transaction(historyStores, 'readwrite')
     const done = tx.done
     void done.catch(() => {})
     const workoutExercise = await tx.objectStore('workoutExercises').get(entry.workoutExerciseId)
     if (!workoutExercise) throw new Error('Workout exercise not found.')
+    const store = tx.objectStore('sets')
+    const workout = adding ? await tx.objectStore('workouts').get(workoutExercise.workoutId) : undefined
+    if (adding && workout?.completedAt === undefined) {
+      const [exerciseCount, workoutCount] = await Promise.all([
+        store.index('by-workout-exercise').count(workoutExercise.id), countWorkoutSets(tx, workoutExercise.workoutId),
+      ])
+      assertWorkoutSetLimits(exerciseCount + 1, workoutCount + 1)
+    }
     assertValid(entry, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
-    await Promise.all([tx.objectStore('sets').put(entry), done])
+    await Promise.all([adding ? store.add(entry) : store.put(entry), done])
     return entry
   }
 
   async saveSet(draft: SetEntryDraft): Promise<SetEntry> {
     const timestamp = nowIso()
-    return this.writeSet({ ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp, completedAt: draft.completedAt ?? timestamp })
+    return this.writeSet({ ...draft, id: createId(), createdAt: timestamp, updatedAt: timestamp, completedAt: draft.completedAt ?? timestamp }, true)
   }
 
   async updateSet(entry: SetEntry): Promise<void> {
@@ -143,10 +153,12 @@ export class SetRepository {
     void done.catch(() => {})
     const exercise = await requireActiveExercise(tx, workoutExerciseId)
     const store = tx.objectStore('sets')
-    const [siblings, preferences] = await Promise.all([
+    const [siblings, preferences, workoutCount] = await Promise.all([
       store.index('by-workout-exercise').getAll(workoutExerciseId),
       tx.objectStore('preferences').get('app'),
+      countWorkoutSets(tx, exercise.workoutId),
     ])
+    assertWorkoutSetLimits(siblings.length + 1, workoutCount + 1)
     const order = siblings.reduce((max, set) => Math.max(max, set.order), -1) + 1
     const set = buildPlannedSet(exercise, order, values, preferences?.defaultRestSeconds, nowIso())
     await Promise.all([store.add(set), done])

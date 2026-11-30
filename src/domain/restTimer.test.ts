@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { computeActiveRest } from './restTimer'
+import { computeActiveRest, spentDeadlineSetIds } from './restTimer'
 import type { SetEntry, WorkoutExercise } from './types'
 
 const T0 = Date.parse('2026-11-29T12:00:00.000Z')
@@ -112,5 +112,28 @@ describe('computeActiveRest', () => {
     expect(computeActiveRest({ ...base, storedDeadline: () => T0 + 4_000 })).toBeUndefined()
     expect(computeActiveRest({ ...base, storedDeadline: () => Number.NaN })?.endsAt).toBe(T0 + 60_000)
     expect(computeActiveRest({ ...base, storedDeadline: () => 0 })?.endsAt).toBe(T0 + 60_000)
+  })
+})
+
+describe('spentDeadlineSetIds', () => {
+  const entries = [entry('a', 60)]
+  const spent = (sets: SetEntry[], now: number, deadlines: Record<string, number>) =>
+    spentDeadlineSetIds({ entries, sets, now, storedDeadline: (id) => deadlines[id] })
+
+  it('keeps a deadline while it or the natural rest is still ahead', () => {
+    const sets = [set('s1', 'a')]
+    expect(spent(sets, T0 + 30_000, { s1: T0 + 10_000 })).toEqual([])
+    expect(spent(sets, T0 + 70_000, { s1: T0 + 90_000 })).toEqual([])
+  })
+
+  it('reports a deadline once both it and the natural rest end have passed', () => {
+    const sets = [set('s1', 'a')]
+    expect(spent(sets, T0 + 60_000, { s1: T0 + 10_000 })).toEqual(['s1'])
+    expect(spent(sets, T0 + 90_000, { s1: T0 + 90_000 })).toEqual(['s1'])
+  })
+
+  it('reports a deadline of a set that is no longer completed, and ignores sets without one', () => {
+    const sets = [set('s1', 'a', { completedAt: undefined }), set('s2', 'a')]
+    expect(spent(sets, T0, { s1: T0 + 10_000 })).toEqual(['s1'])
   })
 })

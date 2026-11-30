@@ -57,3 +57,22 @@ export function computeActiveRest({ entries, sets, now, storedDeadline }: Comput
     totalSeconds: Math.round((endsAt - completedAt) / 1000),
   }
 }
+
+/**
+ * Sets whose saved Skip / +15s deadline can no longer change anything: the set is not completed, or both the
+ * deadline and the set's own rest end are in the past. (Clearing a skip earlier would let the original rest restart.)
+ */
+export function spentDeadlineSetIds({ entries, sets, now, storedDeadline }: ComputeActiveRestInput): string[] {
+  const entriesById = new Map(entries.map((candidate) => [candidate.id, candidate]))
+  const spent: string[] = []
+  for (const set of sets) {
+    const stored = storedDeadline(set.id)
+    if (stored === undefined) continue
+    if (set.completedAt === undefined) { spent.push(set.id); continue }
+    const completedAt = Date.parse(set.completedAt)
+    if (!Number.isFinite(completedAt)) continue
+    const restSeconds = set.restSecondsAfter ?? entriesById.get(set.workoutExerciseId)?.defaultRestSeconds ?? 0
+    if (now >= Math.max(stored, completedAt + Math.max(0, restSeconds) * 1000)) spent.push(set.id)
+  }
+  return spent
+}

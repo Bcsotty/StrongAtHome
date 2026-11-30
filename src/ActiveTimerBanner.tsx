@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import './timerBar.css'
 import { formatClock } from './domain/clock'
-import { computeActiveRest, type ActiveRest } from './domain/restTimer'
-import { restTimerStorageKey, stopwatchStorageKey } from './domain/timers'
+import { computeActiveRest, spentDeadlineSetIds, type ActiveRest } from './domain/restTimer'
 import { displayWorkoutName } from './domain/workoutNames'
 import type { WorkoutExercise } from './domain/types'
 import { alertRestFinished, installRestAudioUnlock } from './restAlerts'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
+import { notifyWorkoutChanged, onWorkoutChanged } from './workoutEvents'
+import { clearRestDeadline, pruneRestDeadlines, readRestDeadline, readStopwatch, writeRestDeadline } from './workoutTimerStorage'
 
 interface StopwatchItem {
   workoutExerciseId: string
@@ -25,6 +26,10 @@ interface TimerState {
 // Identity differs from every state produced by refresh(), so the first real result can be told apart.
 const EMPTY_TIMERS: TimerState = { stopwatches: [] }
 const WORKOUT_PAGE = 'Workout'
+/** Without a signal, IndexedDB is re-read at most this often. The display itself ticks from the wall clock. */
+const SAFETY_NET_MS = 5_000
+/** Browsers fire a timeout longer than 2^31-1 ms immediately, so no timer is scheduled further out than this. */
+const MAX_TIMEOUT_MS = 60_000
 
 function spokenDuration(totalSeconds: number): string {
   const seconds = Math.max(0, Math.round(totalSeconds))
@@ -34,15 +39,6 @@ function spokenDuration(totalSeconds: number): string {
   if (minutes > 0) parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`)
   if (rest > 0 || minutes === 0) parts.push(`${rest} ${rest === 1 ? 'second' : 'seconds'}`)
   return parts.join(' ')
-}
-
-function readNumber(key: string): number | undefined {
-  try {
-    const value = Number(localStorage.getItem(key))
-    return Number.isFinite(value) && value > 0 ? value : undefined
-  } catch {
-    return undefined
-  }
 }
 
 /**
@@ -66,43 +62,58 @@ export function ActiveTimerBanner({ repository = workoutRepository, activePage, 
   useEffect(() => {
     let mounted = true
     let deadlineTimer: number | undefined
+    let latestRead = 0
+    let pruned = false
+    // Re-reads IndexedDB. It runs on mount, on visibility, on a workout-changed signal, at a rest's deadline and as a
+    // slow safety net, never on every display tick; a read that was overtaken by a newer one is dropped.
     const refresh = async () => {
+      const read = ++latestRead
       try {
         window.clearTimeout(deadlineTimer)
         const workout = await repository.getActiveWorkout()
+        const entries: WorkoutExercise[] = workout ? await repository.listWorkoutExercises(workout.id) : []
+        const sets = (await Promise.all(entries.map((entry) => repository.listSets(entry.id)))).flat()
+        if (!mounted || read !== latestRead) return
+        if (!pruned) {
+          pruned = true
+          pruneRestDeadlines(new Set(sets.map((set) => set.id)))
+        }
         if (!workout) {
-          if (mounted) setTimers({ stopwatches: [] })
+          setTimers({ stopwatches: [] })
           return
         }
-        const entries: WorkoutExercise[] = await repository.listWorkoutExercises(workout.id)
-        const sets = (await Promise.all(entries.map((entry) => repository.listSets(entry.id)))).flat()
+        const current = Date.now()
         const stopwatches: StopwatchItem[] = []
         for (const entry of entries) {
-          const startedAt = readNumber(stopwatchStorageKey(entry.id))
+          const startedAt = readStopwatch(entry.id, current)
           if (startedAt !== undefined) stopwatches.push({ workoutExerciseId: entry.id, label: entry.exerciseNameSnapshot, startedAt })
         }
-        const current = Date.now()
-        const rest = computeActiveRest({ entries, sets, now: current, storedDeadline: (setId) => readNumber(restTimerStorageKey(setId)) })
-        if (!mounted) return
+        const input = { entries, sets, now: current, storedDeadline: (setId: string) => readRestDeadline(setId, current) }
+        const rest = computeActiveRest(input)
+        for (const setId of spentDeadlineSetIds(input)) clearRestDeadline(setId)
         setNow(current)
         setTimers({ workoutId: workout.id, workoutName: displayWorkoutName(workout), workoutStartedAt: Date.parse(workout.startedAt), stopwatches, rest })
-        // Re-check right at the deadline so the cue is not up to a second late.
-        if (rest) deadlineTimer = window.setTimeout(() => { void refresh() }, Math.max(0, rest.endsAt - current) + 25)
+        // Re-check right at the deadline so the cue is not up to a second late. The delay is capped (and re-armed by the
+        // next read) because browsers fire an oversized timeout immediately.
+        if (rest) deadlineTimer = window.setTimeout(() => { void refresh() }, Math.min(Math.max(0, rest.endsAt - current) + 25, MAX_TIMEOUT_MS))
       } catch {
         // Timer visibility is best-effort; do not interrupt workout capture if storage is unavailable.
       }
     }
     // A timer that was throttled or suspended in the background is recomputed from wall-clock deadlines on return.
     const onVisible = () => { if (document.visibilityState === 'visible') void refresh() }
+    const onChanged = () => { void refresh() }
 
     void refresh()
-    const interval = window.setInterval(() => { void refresh() }, 1000)
+    const interval = window.setInterval(() => { void refresh() }, SAFETY_NET_MS)
     document.addEventListener('visibilitychange', onVisible)
+    const unsubscribe = onWorkoutChanged(onChanged)
     return () => {
       mounted = false
       window.clearInterval(interval)
       window.clearTimeout(deadlineTimer)
       document.removeEventListener('visibilitychange', onVisible)
+      unsubscribe()
     }
   }, [repository])
 
@@ -147,7 +158,9 @@ export function ActiveTimerBanner({ repository = workoutRepository, activePage, 
     const { rest } = timers
     if (!rest) return
     const deadline = seconds === 0 ? Date.now() : rest.endsAt + seconds * 1000
-    try { localStorage.setItem(restTimerStorageKey(rest.setId), deadline.toString()) } catch { /* best effort */ }
+    writeRestDeadline(rest.setId, deadline)
+    // Lets the workout screen pick up the new deadline for its own countdown.
+    notifyWorkoutChanged()
     restSkipped.current = seconds === 0
     setAnnouncement(seconds === 0 ? 'Rest skipped' : `Rest extended by ${seconds} seconds, ${spokenDuration((deadline - Date.now()) / 1000)} remaining`)
     setTimers((current) => ({ ...current, rest: seconds === 0 ? undefined : { ...rest, endsAt: deadline, totalSeconds: rest.totalSeconds + seconds } }))

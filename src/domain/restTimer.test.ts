@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { computeActiveRest } from './restTimer'
 import type { SetEntry, WorkoutExercise } from './types'
 
@@ -70,6 +70,15 @@ describe('computeActiveRest', () => {
       storedDeadline: noOverride,
     })
     expect(rest?.setId).toBe('ok')
+  })
+
+  it('indexes the entries by id instead of scanning them for every set', () => {
+    const entries = Array.from({ length: 50 }, (_, index) => entry(`e${index}`, 60))
+    const scan = vi.spyOn(entries, 'find')
+    const sets = entries.flatMap((candidate, index) => [set(`s${index}`, candidate.id, { completedAt: iso(index) })])
+    const rest = computeActiveRest({ entries, sets, now: T0 + 50_000, storedDeadline: noOverride })
+    expect(rest?.setId).toBe('s49')
+    expect(scan).not.toHaveBeenCalled()
   })
 
   it('prefers a stored deadline override and reports the extended total', () => {

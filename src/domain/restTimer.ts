@@ -25,12 +25,13 @@ export interface ComputeActiveRestInput {
  * 0 means no rest and undefined falls back to the exercise default.
  */
 export function computeActiveRest({ entries, sets, now, storedDeadline }: ComputeActiveRestInput): ActiveRest | undefined {
+  const entriesById = new Map(entries.map((candidate) => [candidate.id, candidate]))
   let latest: { set: SetEntry; entry: WorkoutExercise; completedAt: number } | undefined
   for (const set of sets) {
     if (set.completedAt === undefined) continue
     const completedAt = Date.parse(set.completedAt)
     if (!Number.isFinite(completedAt)) continue
-    const entry = entries.find((candidate) => candidate.id === set.workoutExerciseId)
+    const entry = entriesById.get(set.workoutExerciseId)
     if (!entry) continue
     if (!latest || completedAt > latest.completedAt) latest = { set, entry, completedAt }
   }

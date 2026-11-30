@@ -223,15 +223,23 @@ export async function openPointer(page: Page, touch: boolean): Promise<DragPoint
   }
 }
 
+/** The active workout screen's title (`h1#workout-title`). Its text is the workout name, e.g. the template name. */
 export function activeWorkoutHeading(page: Page): Locator {
-  return page.getByRole('heading', { level: 1, name: /Let.s get to it/ })
+  return page.locator('h1#workout-title')
 }
 
-/** Logs the prefilled target set for each named exercise in an active template workout, then finishes it. */
+/**
+ * Completes each named exercise's prefilled template rows (one ✓ per row), then finishes the workout.
+ * Each row's ✓ is "Complete set n of <exercise>"; rows already carry the template targets.
+ */
 export async function completeTemplateWorkout(page: Page, exerciseNames: string[]): Promise<void> {
   for (const name of exerciseNames) {
-    await page.getByRole('group', { name: `${name} — new set`, exact: true }).getByRole('button', { name: /^Add set \d+$/ }).click()
-    await expect(page.getByRole('list', { name: `Sets for ${name}`, exact: true }).getByRole('listitem')).toHaveCount(1)
+    const toggles = page.getByRole('button', { name: new RegExp(`^Complete set \\d+ of ${escapeRegExp(name)}$`) })
+    const count = await toggles.count()
+    for (let index = 0; index < count; index += 1) {
+      const toggle = toggles.nth(index)
+      if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
+    }
   }
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click()
   const confirm = page.getByRole('dialog', { name: 'Finish this workout?', exact: true })

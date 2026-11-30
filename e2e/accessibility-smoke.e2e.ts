@@ -26,7 +26,7 @@ test('the finish dialog traps focus, and Escape closes it without finishing the 
   const dialog = page.getByRole('dialog', { name: 'Finish this workout?' })
   await expect(dialog).toBeVisible()
   // The least destructive control, Cancel, receives initial focus. Focus order inside the dialog is Cancel, then Finish.
-  const cancel = dialog.getByRole('button', { name: 'Cancel' })
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
   const confirm = dialog.getByRole('button', { name: 'Finish workout', exact: true })
   await expect(cancel).toBeFocused()
 

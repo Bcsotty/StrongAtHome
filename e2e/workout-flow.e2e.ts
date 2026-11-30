@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { resumeWorkout, addExercise, benchPress, finishWorkout, goHome, loggedSets, logRepsSet, logTimedSet, openFirstHistoryWorkout, openNav, plank, startEmptyWorkout } from './helpers'
+import { addExercise, benchPress, finishWorkout, goHome, loadField, loggedSets, logRepsSet, logTimedSet, openFirstHistoryWorkout, openNav, plank, resumeWorkout, setField, startEmptyWorkout } from './helpers'
 
 test('logs a workout, resumes it after a reload, and shows it in Home and History', async ({ page }) => {
   await page.goto('/')
@@ -16,12 +16,12 @@ test('logs a workout, resumes it after a reload, and shows it in Home and Histor
   await page.reload()
   await resumeWorkout(page)
   await expect(loggedSets(page, benchPress)).toHaveCount(2)
-  await expect(loggedSets(page, benchPress).nth(0)).toContainText('8')
-  await expect(loggedSets(page, benchPress).nth(0)).toContainText('+20 kg')
-  await expect(loggedSets(page, benchPress).nth(1)).toContainText('6')
-  await expect(loggedSets(page, benchPress).nth(1)).toContainText('−10 kg')
+  await expect(setField(page, benchPress, 1, 'Reps')).toHaveValue('8')
+  await expect(loadField(page, benchPress, 1)).toHaveValue('20')
+  await expect(setField(page, benchPress, 2, 'Reps')).toHaveValue('6')
+  await expect(loadField(page, benchPress, 2)).toHaveValue('-10')
   await expect(loggedSets(page, plank)).toHaveCount(1)
-  await expect(loggedSets(page, plank)).toContainText('60')
+  await expect(setField(page, plank, 1, 'Time')).toHaveValue('60')
 
   await finishWorkout(page)
 

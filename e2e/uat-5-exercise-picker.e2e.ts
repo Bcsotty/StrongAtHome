@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { benchPress, plank, setEntryGroup, startEmptyWorkout } from './helpers'
+import { benchPress, exerciseCard, plank, startEmptyWorkout } from './helpers'
 
 const zercher = 'Zercher carry'
 
@@ -16,16 +16,9 @@ async function listedNames(picker: Locator): Promise<string[]> {
   return picker.locator('.picker-row-name').allTextContents()
 }
 
-/** Names of the exercise sections in the active workout, in display order (each card has a "Reorder <name>" group). */
+/** Names of the exercise cards in the active workout, in display order (each card's h2 is the exercise name). */
 async function sectionNames(page: Page): Promise<string[]> {
-  const groups = page.getByRole('group', { name: /^Reorder / })
-  const count = await groups.count()
-  const names: string[] = []
-  for (let index = 0; index < count; index += 1) {
-    const label = await groups.nth(index).getAttribute('aria-label')
-    names.push((label ?? '').replace(/^Reorder /, ''))
-  }
-  return names
+  return page.getByRole('heading', { level: 2 }).allTextContents()
 }
 
 test.describe('UAT-5 exercise picker', () => {
@@ -103,8 +96,8 @@ test.describe('UAT-5 exercise picker', () => {
     await picker.getByRole('button', { name: 'Add (2)', exact: true }).click()
 
     await expect(picker).toHaveCount(0)
-    await expect(setEntryGroup(page, plank)).toBeVisible()
-    await expect(setEntryGroup(page, benchPress)).toBeVisible()
+    await expect(exerciseCard(page, plank)).toBeVisible()
+    await expect(exerciseCard(page, benchPress)).toBeVisible()
     expect(await sectionNames(page)).toEqual([plank, benchPress])
 
     const reopened = await openPicker(page)
@@ -131,7 +124,7 @@ test.describe('UAT-5 exercise picker', () => {
     await expect(picker.getByRole('button', { name: 'Add (1)', exact: true })).toBeVisible()
     await picker.getByRole('button', { name: 'Add (1)', exact: true }).click()
 
-    await expect(setEntryGroup(page, zercher)).toBeVisible()
+    await expect(exerciseCard(page, zercher)).toBeVisible()
   })
 
   test('Escape closes the picker and returns focus to "Add exercises"', async ({ page }) => {

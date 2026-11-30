@@ -18,6 +18,40 @@ export function getFocusReturnTarget(): HTMLElement | null {
   return active instanceof HTMLElement && active !== document.body ? active : lastPressed
 }
 
+/** How long to wait for a disabled opener to become usable again before giving up. */
+const RESTORE_TIMEOUT_MS = 3000
+
+const canTakeFocus = (element: HTMLElement) => element.isConnected && !element.matches(':disabled')
+
+/**
+ * Returns focus to `opener` after a dialog closes. Async flows often keep the trigger disabled
+ * ("busy") until the confirm promise settles, which is after the dialog unmounts, and a disabled
+ * button cannot take focus. In that case, wait for it to be enabled again and focus it then,
+ * unless the user has meanwhile moved focus somewhere else on the page.
+ */
+export function restoreFocus(opener: HTMLElement | null | undefined): void {
+  if (!opener?.isConnected) return
+  if (canTakeFocus(opener)) { opener.focus(); return }
+
+  const nothingFocused = () => document.activeElement === null || document.activeElement === document.body
+  const stop = () => {
+    observer.disconnect()
+    window.clearTimeout(timer)
+    document.removeEventListener('focusin', onFocusIn, true)
+  }
+  const check = () => {
+    if (!opener.isConnected || !nothingFocused()) return stop()
+    if (!canTakeFocus(opener)) return
+    stop()
+    opener.focus()
+  }
+  const onFocusIn = () => { if (!nothingFocused()) stop() }
+  const observer = new MutationObserver(check)
+  const timer = window.setTimeout(stop, RESTORE_TIMEOUT_MS)
+  observer.observe(opener, { attributes: true, attributeFilter: ['disabled'] })
+  document.addEventListener('focusin', onFocusIn, true)
+}
+
 export interface FocusTrapOptions {
   /** The dialog element that contains (and traps) focus. */
   containerRef: RefObject<HTMLElement | null>
@@ -61,7 +95,7 @@ export function useFocusTrap({ containerRef, onEscape, getInitialFocus, returnFo
     document.addEventListener('focusin', keepFocusInside)
     return () => {
       document.removeEventListener('focusin', keepFocusInside)
-      if (opener?.isConnected) opener.focus()
+      restoreFocus(opener)
     }
     // Mount/unmount only: callers render a fresh dialog for every request.
   }, [])

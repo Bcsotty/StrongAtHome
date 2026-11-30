@@ -108,3 +108,10 @@ export function mergeBests(bests: ExercisePersonalBests = {}, set: SetEntry): Ex
       : Math.max(bests.greatestLoadAdjustmentKg ?? Number.NEGATIVE_INFINITY, set.loadAdjustmentKg),
   }
 }
+
+/** True when both sets hold the same values for the fields mode records. */
+export function sameValues(a: SetEntry, b: SetEntry, mode: MeasurementMode): boolean {
+  const x = valuesOf(a, mode)
+  const y = valuesOf(b, mode)
+  return x.reps === y.reps && x.durationSeconds === y.durationSeconds && x.loadAdjustmentKg === y.loadAdjustmentKg
+}

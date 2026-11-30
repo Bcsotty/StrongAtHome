@@ -181,8 +181,11 @@ describe('ActiveTimerBanner rest alerts', () => {
     const set = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, durationSeconds: 30, restSecondsAfter: 90 })
     localStorage.setItem(restTimerStorageKey(set.id), (Date.now() + 1_200).toString())
     renderBanner('Workout')
-    await waitFor(() => expect(restAlerts.alertRestFinished).toHaveBeenCalledOnce(), { timeout: 5000 })
-    expect(screen.getByRole('status')).toHaveTextContent('Rest finished for Plank')
+    // The alert fires inside the timer effect, but the status text commits a render later: wait for both.
+    await waitFor(() => {
+      expect(restAlerts.alertRestFinished).toHaveBeenCalledOnce()
+      expect(screen.getByRole('status')).toHaveTextContent('Rest finished for Plank')
+    }, { timeout: 5000 })
     expect(screen.queryByLabelText(/active workout timers/i)).toBeNull()
   }, 15_000)
 

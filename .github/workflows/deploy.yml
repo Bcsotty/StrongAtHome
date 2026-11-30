@@ -1,7 +1,10 @@
 name: Deploy to GitHub Pages
 
 on:
-  push:
+  # Deploy only after CI (lint, unit tests, build and e2e) has passed for a master push.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [master]
   workflow_dispatch:
 
@@ -14,6 +17,12 @@ concurrency:
 
 jobs:
   build:
+    # workflow_run also fires for pull requests (even a fork PR from a branch named master) and failed runs.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -21,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Build the commit CI verified, not whatever master points at by now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

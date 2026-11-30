@@ -200,7 +200,7 @@ describe('useWorkoutSets set limit', () => {
     const hook = await loaded(mount([bench]), 1)
     vi.spyOn(repository, 'addPlannedSet').mockRejectedValue(new Error('An exercise can have at most 50 sets.'))
     act(() => handlers(hook).onAddSet())
-    await waitFor(() => expect(hook.result.current.status).toBe('An exercise can have at most 50 sets.'))
+    await waitFor(() => expect(hook.result.current.status?.text).toBe('An exercise can have at most 50 sets.'))
     expect(hook.result.current.rowsFor(bench.id)).toHaveLength(1)
   })
 })

@@ -3,6 +3,7 @@ import { useConfirm } from './ConfirmDialog'
 import type { Exercise, WorkoutExercise } from './domain/types'
 import { ExercisePicker } from './ExercisePicker'
 import { ExerciseSetCard } from './ExerciseSetCard'
+import { latestStatus, useStatusMessage } from './statusMessage'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 import { messageOf, useActiveWorkout } from './useActiveWorkout'
 import { useFinishWorkout } from './useFinishWorkout'
@@ -36,7 +37,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
   const { confirm, prompt, dialog } = useConfirm()
   const { finish, cancelWorkout } = useFinishWorkout({ repository, confirm })
   const [now, setNow] = useState(() => Date.now())
-  const [message, setMessage] = useState('')
+  const { status: localStatus, announce: setMessage } = useStatusMessage()
   const [finishNote, setFinishNote] = useState('')
   const [finishing, setFinishing] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -59,8 +60,6 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
     const interval = window.setInterval(() => setNow(Date.now()), TICK_MS)
     return () => window.clearInterval(interval)
   }, [ticking])
-
-  useEffect(() => { if (sets.status) setMessage(sets.status) }, [sets.status])
 
   async function finishWorkout() {
     if (!workout || finishing) return
@@ -119,6 +118,9 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
     setMessage(await active.addExercises(selected) ?? '')
   }
 
+  // Whichever of the set-row status and the screen's own message came last; the id changes on a repeat, so the node below remounts and is announced again.
+  const message = latestStatus(sets.status, localStatus)
+
   if (active.loading) return <section className="workout-view"><p className="catalog-empty">Loading workout…</p></section>
 
   if (!workout) {
@@ -175,7 +177,7 @@ export function WorkoutLogger({ repository = workoutRepository, onExit }: {
       )}
 
       <div role="status">
-        {message && <p className="workout-message">{message}</p>}
+        {message?.text && <p key={message.id} className="workout-message">{message.text}</p>}
         {finished && finishNote && <p className="workout-message">{finishNote}</p>}
       </div>
 

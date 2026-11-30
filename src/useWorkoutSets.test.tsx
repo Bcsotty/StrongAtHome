@@ -91,7 +91,7 @@ describe('useWorkoutSets', () => {
     act(() => handlers.onChange(first.id, { reps: '6' }))
     act(() => handlers.onToggleComplete(first.id))
     await waitFor(() => expect(row(hook, bench, 0).completed).toBe(true))
-    expect(hook.result.current.status).toBe('Logged best: Most reps.')
+    expect(hook.result.current.status?.text).toBe('Logged best: Most reps.')
     expect((await stored(bench))[0]).toMatchObject({ reps: 6, loadAdjustmentKg: 20 })
     expect((await stored(bench))[0].completedAt).toBeDefined()
 
@@ -100,7 +100,7 @@ describe('useWorkoutSets', () => {
     const second = (await stored(bench))[1]
     act(() => hook.result.current.handlersFor(bench).onChange(second.id, { reps: '4' }))
     act(() => hook.result.current.handlersFor(bench).onToggleComplete(second.id))
-    await waitFor(() => expect(hook.result.current.status).toBe('Set 2 complete'))
+    await waitFor(() => expect(hook.result.current.status?.text).toBe('Set 2 complete'))
   })
 
   it('refuses to complete a set with no reps and shows the error on the row', async () => {
@@ -203,8 +203,25 @@ describe('useWorkoutSets', () => {
     act(() => hook.result.current.handlersFor(bench).onDelete(row(hook, bench, 1).id))
     await loaded(hook, bench, 2)
     expect(hook.result.current.rowsFor(bench.id).map((r) => [r.number, r.reps])).toEqual([[1, '5'], [2, '7']])
-    expect(hook.result.current.status).toBe('Set 2 deleted')
+    expect(hook.result.current.status?.text).toBe('Set 2 deleted')
     expect((await stored(bench)).map((set) => set.order)).toEqual([0, 1])
+  })
+
+  it('emits a new status event with a larger id when the same message repeats', async () => {
+    const bench = await addEntry(BENCH)
+    for (const reps of [5, 6, 7]) await repository.addPlannedSet(bench.id, { reps })
+    const hook = await loaded(mount([bench]), bench, 3)
+
+    act(() => hook.result.current.handlersFor(bench).onDelete(row(hook, bench, 1).id))
+    await loaded(hook, bench, 2)
+    const first = hook.result.current.status
+    expect(first?.text).toBe('Set 2 deleted')
+
+    act(() => hook.result.current.handlersFor(bench).onDelete(row(hook, bench, 1).id))
+    await loaded(hook, bench, 1)
+    const second = hook.result.current.status
+    expect(second?.text).toBe('Set 2 deleted')
+    expect(second!.id).toBeGreaterThan(first!.id)
   })
 
   it('toggles, changes and removes the rest after a set, persisting 0', async () => {

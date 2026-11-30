@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { exerciseCard, setField } from './helpers'
 import {
   activeWorkoutHeading,
   benchPress,
@@ -55,8 +56,8 @@ test.describe('UAT-4 template preview and last performed', () => {
     await startFromPreview(page, 'Push day')
 
     await expect(activeWorkoutHeading(page)).toBeVisible()
-    await expect(page.getByRole('group', { name: `${benchPress} — new set`, exact: true })).toBeVisible()
-    await expect(page.getByRole('group', { name: `${benchPress} — new set`, exact: true }).getByLabel(/^Reps/)).toHaveValue('8')
+    await expect(exerciseCard(page, benchPress)).toBeVisible()
+    await expect(setField(page, benchPress, 1, 'Reps')).toHaveValue('8')
   })
 
   test('after completing a template workout, its card and preview show a Today last-performed date', async ({ page }) => {

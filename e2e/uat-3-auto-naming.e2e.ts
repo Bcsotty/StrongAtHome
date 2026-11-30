@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { benchPress, completeBenchWorkout, goHome, openNav, resumeWorkout, startEmptyWorkout } from './helpers'
+import { benchPress, completeBenchWorkout, goHome, openNav, openWorkoutOptions, resumeWorkout, startEmptyWorkout, workoutTitle } from './helpers'
 
 // Pin the browser time zone so the fixed clock values below are unambiguous local times.
 test.use({ timezoneId: 'America/New_York' })
@@ -43,7 +43,7 @@ test.describe('UAT-3 window edges', () => {
       await page.goto('/')
       await startEmptyWorkout(page)
 
-      await expect(page.getByLabel(/^Workout name/)).toHaveValue(edge.name)
+      await expect(workoutTitle(page)).toHaveText(edge.name)
     })
   }
 })
@@ -55,18 +55,19 @@ test.describe('UAT-3 workout auto-naming', () => {
 
     // The name field only exists inside an active workout, never on Home before the start.
     await expect(page.getByRole('button', { name: 'Start an empty workout' })).toBeVisible()
-    await expect(page.getByLabel(/^Workout name/)).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'Workout name', exact: true })).toHaveCount(0)
 
     await startEmptyWorkout(page)
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
+
 
   test('the active workout shows "Early morning workout" at 05:30 local time', async ({ page }) => {
     await page.clock.install({ time: earlyMorning })
     await page.goto('/')
     await startEmptyWorkout(page)
 
-    await expect(page.getByLabel(/^Workout name/)).toHaveValue('Early morning workout')
+    await expect(workoutTitle(page)).toHaveText('Early morning workout')
   })
 
   test('the active workout shows "Afternoon workout" at 13:00 local time', async ({ page }) => {
@@ -74,7 +75,7 @@ test.describe('UAT-3 workout auto-naming', () => {
     await page.goto('/')
     await startEmptyWorkout(page)
 
-    await expect(page.getByLabel(/^Workout name/)).toHaveValue('Afternoon workout')
+    await expect(workoutTitle(page)).toHaveText('Afternoon workout')
   })
 
   test('the auto name is editable in workout details and persists after a reload', async ({ page }) => {
@@ -82,13 +83,16 @@ test.describe('UAT-3 workout auto-naming', () => {
     await page.goto('/')
     await startEmptyWorkout(page)
 
-    await page.getByLabel(/^Workout name/).fill('Leg day')
-    await page.getByRole('button', { name: 'Save details', exact: true }).click()
+    await openWorkoutOptions(page, 'Edit name & notes')
+    const sheet = page.getByRole('dialog', { name: 'Workout details' })
+    // The field is labelled "Workout name" followed by a visible "Optional" tag, so its accessible name is "Workout name Optional".
+    await sheet.getByRole('textbox', { name: /^Workout name\b/ }).fill('Leg day')
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Workout details saved.' })).toBeVisible()
 
     await page.reload()
     await resumeWorkout(page)
-    await expect(page.getByLabel(/^Workout name/)).toHaveValue('Leg day')
+    await expect(workoutTitle(page)).toHaveText('Leg day')
   })
 
   test('a finished auto-named workout shows its auto name on Home and in History', async ({ page }) => {
@@ -111,7 +115,6 @@ test.describe('UAT-3 workout auto-naming', () => {
     await page.getByRole('button', { name: 'Push day', exact: true }).click()
     await page.getByRole('dialog', { name: 'Push day' }).getByRole('button', { name: 'Start workout', exact: true }).click()
 
-    await expect(page.getByRole('heading', { level: 1, name: /Let’s get to it/ })).toBeVisible()
-    await expect(page.getByLabel(/^Workout name/)).toHaveValue('Push day')
+    await expect(workoutTitle(page)).toHaveText('Push day')
   })
 })

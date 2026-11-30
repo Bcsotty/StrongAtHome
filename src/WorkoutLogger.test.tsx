@@ -55,14 +55,15 @@ describe('WorkoutLogger adding exercises', () => {
     expect(screen.getByText('+40 kg × 8')).toBeInTheDocument()
     expect(screen.getByText('+42.5 kg × 6')).toBeInTheDocument()
     expect(checkbox(1, 'Barbell bench press')).toHaveAttribute('aria-pressed', 'false')
-    expect(statusText()).toContain('Exercise added.')
+    // The status is set a render after the rows appear, so wait for it rather than reading it synchronously.
+    await waitFor(() => expect(statusText()).toContain('Exercise added.'))
     expect(await kit.repository.listSets((await activeEntries())[0].id)).toHaveLength(2)
   })
 
   it('starts with one empty row when there is no history, and lists added exercises as taken', async () => {
     await openWorkout()
     await addViaPicker(PLANK, PUSH_UP)
-    expect(statusText()).toContain('2 exercises added.')
+    await waitFor(() => expect(statusText()).toContain('2 exercises added.'))
     expect(screen.getByLabelText(rowControl('Time', 1, 'Plank'))).toHaveValue('')
 
     fireEvent.click(screen.getByRole('button', { name: 'Add exercises' }))
@@ -107,8 +108,11 @@ describe('WorkoutLogger sets', () => {
     fireEvent.change(screen.getByLabelText(rowControl('Reps', 1, 'Barbell bench press')), { target: { value: '9' } })
     fireEvent.click(checkbox(1, 'Barbell bench press'))
 
-    await waitFor(() => expect(checkbox(1, 'Barbell bench press')).toHaveAttribute('aria-pressed', 'true'))
-    expect(statusText()).toContain('Logged best: Most reps.')
+    // The status message reaches the DOM one commit after aria-pressed flips (WorkoutLogger copies it in an effect), so wait for both.
+    await waitFor(() => {
+      expect(checkbox(1, 'Barbell bench press')).toHaveAttribute('aria-pressed', 'true')
+      expect(statusText()).toContain('Logged best: Most reps.')
+    })
     const [saved] = await kit.repository.listSets((await activeEntries())[0].id)
     expect(saved).toMatchObject({ reps: 9, loadAdjustmentKg: 40 })
     expect(saved.completedAt).toBeDefined()

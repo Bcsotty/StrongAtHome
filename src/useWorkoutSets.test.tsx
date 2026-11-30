@@ -291,8 +291,11 @@ describe('useWorkoutSets', () => {
     expect(hook.result.current.hasRunningStopwatch).toBe(false)
     expect(hook.result.current.stopwatchFor(plank.id)).toEqual({ running: false, elapsedSeconds: 0 })
     expect(localStorage.getItem(stopwatchStorageKey(plank.id))).toBeNull()
-    await waitFor(async () => expect((await stored(plank))[1].durationSeconds).toBe(75))
-    expect(row(hook, plank, 1)).toMatchObject({ id: target.id, durationSeconds: '1:15', completed: false })
+    // The stored write lands before the hook state is replaced: wait for both.
+    await waitFor(async () => {
+      expect((await stored(plank))[1].durationSeconds).toBe(75)
+      expect(row(hook, plank, 1)).toMatchObject({ id: target.id, durationSeconds: '1:15', completed: false })
+    })
     expect((await stored(plank))[1].completedAt).toBeUndefined()
     expect((await stored(plank))[0].durationSeconds).toBe(30)
   })

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
-import { afterEach, describe, expect, it } from 'vitest'
-import { closeWorkoutDatabase, openWorkoutDatabase } from './database'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { closeWorkoutDatabase, DatabaseBlockedError, DATABASE_VERSION, openWorkoutDatabase } from './database'
 import { WorkoutRepository } from './repository'
 
 const databaseNames: string[] = []
@@ -73,6 +73,90 @@ afterEach(async () => {
       request.onerror = () => reject(request.error)
       request.onblocked = () => reject(new Error('Test database deletion was blocked.'))
     })
+  }
+})
+
+function openNative(name: string, version: number): Promise<IDBDatabase> {
+  const request = indexedDB.open(name, version)
+  return new Promise((resolve, reject) => {
+    let blocked = false
+    request.onsuccess = () => {
+      if (blocked) request.result.close()
+      else resolve(request.result)
+    }
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => {
+      blocked = true
+      reject(new Error('Unexpected native database block.'))
+    }
+  })
+}
+
+async function openLegacyBlocker() {
+  const name = await createLegacyDatabase('Bodyweight', DATABASE_VERSION - 1)
+  const blocker = await openNative(name, DATABASE_VERSION - 1)
+  const attempted = new Promise<void>((resolve) => { blocker.onversionchange = () => resolve() })
+  return { name, blocker, attempted }
+}
+
+const realSetTimeout = globalThis.setTimeout
+
+async function tickIndexedDb() {
+  // Let the native request dispatch the blocked event before advancing the grace clock.
+  await new Promise<void>((resolve) => realSetTimeout(resolve, 0))
+}
+
+it('rejects only after the blocked grace period and does not leave a late connection open', async () => {
+  const { name, blocker, attempted } = await openLegacyBlocker()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const opening = openWorkoutDatabase(name)
+  const result = vi.fn()
+  void opening.then(result, result)
+  try {
+    await attempted
+    await tickIndexedDb()
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(result).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(result).toHaveBeenCalledWith(expect.any(DatabaseBlockedError))
+    expect(result).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'DatabaseBlockedError',
+      message: 'Strong at Home is open in another tab. Close other tabs or reload to finish updating.',
+    }))
+  } finally {
+    vi.useRealTimers()
+    blocker.close()
+    await opening.catch(() => undefined)
+  }
+  // A newer open would be blocked if the timed-out request leaked its eventual connection.
+  const newer = await openNative(name, DATABASE_VERSION + 1)
+  newer.close()
+})
+
+it('allows a blocked upgrade to finish if the other tab closes within the grace period', async () => {
+  const { name, blocker, attempted } = await openLegacyBlocker()
+  const opening = openWorkoutDatabase(name)
+  try {
+    await attempted
+    await tickIndexedDb()
+    blocker.close()
+    expect((await opening).version).toBe(DATABASE_VERSION)
+  } finally {
+    blocker.close()
+  }
+})
+
+it('closes and evicts the cached connection when a newer version needs it', async () => {
+  const name = `upgrade-test-${crypto.randomUUID()}`
+  databaseNames.push(name)
+  const original = await openWorkoutDatabase(name)
+  const upgraded = await openNative(name, DATABASE_VERSION + 1)
+  try {
+    expect(() => original.transaction('workouts')).toThrow()
+    // A fresh v5 request learns about v6 rather than reusing the closed v5 connection.
+    await expect(openWorkoutDatabase(name)).rejects.toMatchObject({ name: 'VersionError' })
+  } finally {
+    upgraded.close()
   }
 })
 

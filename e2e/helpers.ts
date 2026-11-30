@@ -119,6 +119,9 @@ export async function addSet(page: Page, exerciseName: string, expectedRows: num
 /** Returns the first set number whose ✓ is not pressed, adding a row when every existing row is complete. */
 async function nextIncompleteSet(page: Page, exerciseName: string): Promise<number> {
   const toggles = completeToggles(page, exerciseName)
+  // A newly added exercise seeds its first row asynchronously. Counting before it lands reads zero rows, so the helper would
+  // add a second row for a set that already exists. Wait for the seeded row before counting.
+  await expect(toggles.first()).toBeVisible()
   const count = await toggles.count()
   for (let index = 0; index < count; index += 1) {
     if ((await toggles.nth(index).getAttribute('aria-pressed')) !== 'true') return index + 1

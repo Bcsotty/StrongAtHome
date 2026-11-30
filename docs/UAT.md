@@ -48,6 +48,11 @@ After testing the live GitHub Pages deployment on an iPhone, the user reported f
     - The ↑/↓ reorder arrows stay.
 11. Drag and drop templates between folders on Home.
 
+### 2026-11-30 (round 2 follow-up)
+
+1. Settings needs a **Delete all data** action to wipe workouts, templates, folders, custom exercises, and preferences on the device and return to a clean first-run state without removing offline support.
+2. In-progress workouts need a **Cancel workout** action—available both as a bottom **Cancel workout** button and in the header's **Workout options** menu (implemented with the compact workout screen)—to discard an unwanted session and its sets without affecting completed workout history.
+
 ---
 
 ## 3. Acceptance Criteria
@@ -142,6 +147,16 @@ After testing the live GitHub Pages deployment on an iPhone, the user reported f
   - Collapsed folders accept drops, and My templates accepts drops even when empty.
   - "Move to folder" in the card's "…" menu remains the accessible alternative.
   - Works with touch and mouse.
+- **UAT-18 Delete all data:**
+  - In Settings under the "Your data" card, a muted note ("Removes every workout, template, folder, custom exercise and setting from this device…") sits above a "Delete all data" button, which is the last interactive control in the card.
+  - At mobile width on iPhone, "Delete all data" meets the ≥ 44 px touch-target height rule and both the button label and muted note meet ≥ 4.5:1 WCAG AA text contrast in light and dark themes.
+  - Tapping "Delete all data" opens an in-app confirmation dialog ("Delete all data?", destructive "Delete everything" and "Cancel"). Cancel changes nothing and returns focus to "Delete all data".
+  - Confirming "Delete everything" clears every IndexedDB object store (`exercises`, `workouts`, `workoutExercises`, `sets`, `templates`, `templateFolders`, `preferences`) and `strong-at-home*` `localStorage` keys, reloads to Home's clean first-run state (default light theme, "Start an empty workout", no "Resume workout", empty History, no templates or folders, starter exercises re-seeded), and keeps the service worker registered so the app still loads offline.
+- **UAT-19 Cancel workout:**
+  - An in-progress workout can be cancelled from two entry points: the bottom "Cancel workout" button on the workout page and the "Cancel workout" item in the header's "Workout options" menu.
+  - Both entry points open the "Cancel this workout?" confirmation dialog ("Cancel workout" and "Cancel"). Dismissing ("Cancel") leaves the active workout and its logged sets unchanged, and Home continues to offer "Resume workout".
+  - Confirming "Cancel workout" deletes the workout, its exercise entries, and its sets from IndexedDB, hides the minimized workout bar across screens, returns to Home's fresh start ("Start an empty workout", no "Resume"), and leaves previously completed workouts in History untouched.
+  - On iPhone, when a workout has enough exercises to scroll below the fold, the bottom "Cancel workout" button is reachable by scrolling, sits inside the viewport above the bottom navigation bar, and is not covered by the navigation or timer bar.
 - **Out of scope (round 1):** exercise reference links (wanted next), supersets, exercise images/illustrations, per-exercise instruction ("?") pages, and a separate Profile/Measure tab. Deferred items are tracked under [Future enhancements (backlog) in `PLAN.md`](../PLAN.md#future-enhancements-backlog).
 - **Out of scope (round 2):**
   - Notifications delivered to a closed or suspended app, which need a Web Push server (pending a decision).
@@ -151,6 +166,10 @@ After testing the live GitHub Pages deployment on an iPhone, the user reported f
   - Per-set notes in the compact rows (existing notes data is preserved).
   - The exercise reference links already in the backlog.
 
+### Open decision
+
+- **Notifications to a closed or suspended app:** Delivering rest-timer notifications when the PWA is closed, suspended in the background, or behind a locked iPhone screen requires Web Push sent from a server (VAPID keys + push subscription endpoint). Strong at Home currently has no backend; whether to introduce a minimal push service or keep notifications restricted to a running app is an open decision with the user.
+
 ---
 
 ## 4. Traceability Matrix
@@ -159,41 +178,55 @@ After testing the live GitHub Pages deployment on an iPhone, the user reported f
 | --- | --- | --- | --- | --- |
 | `UAT-1` | Create templates without a workout | `e2e/uat-1-create-template.e2e.ts` | 6 | Automated: passing (2026-11-29) |
 | `UAT-2` | Dashboard | `e2e/uat-2-dashboard.e2e.ts` | 10 (1 iPhone-only) | Automated: passing (2026-11-29) |
-| `UAT-3` | Auto-naming | `e2e/uat-3-auto-naming.e2e.ts` | 6 | Revised 2026-11-29: spec update pending |
+| `UAT-3` | Auto-naming (revised) | `e2e/uat-3-auto-naming.e2e.ts` | 16 | Automated: passing (2026-11-30) |
 | `UAT-4` | Template preview | `e2e/uat-4-template-preview.e2e.ts` | 8 | Automated: passing (2026-11-29) |
 | `UAT-5` | Exercise picker | `e2e/uat-5-exercise-picker.e2e.ts` | 9 (1 iPhone-only) | Automated: passing (2026-11-29) |
-| `UAT-6` | Create a folder from the template editor | `e2e/uat-6-editor-new-folder.e2e.ts` | — | Planned (round 2) |
-| `UAT-7` | Picker keeps the search keyboard | `e2e/uat-7-picker-keyboard.e2e.ts` | — | Planned (round 2) |
-| `UAT-8` | Optional template targets | `e2e/uat-8-optional-targets.e2e.ts` | — | Planned (round 2) |
-| `UAT-9` | Finish with incomplete sets | `e2e/uat-9-finish-incomplete.e2e.ts` | — | Planned (round 2) |
-| `UAT-10` | Dashboard spacing | `e2e/uat-10-dashboard-spacing.e2e.ts` | — | Planned (round 2) |
-| `UAT-11` | Background locked under dialogs | `e2e/uat-11-scroll-lock.e2e.ts` | — | Planned (round 2) |
-| `UAT-12` | Workout stopwatch | `e2e/uat-12-workout-stopwatch.e2e.ts` | — | Planned (round 2) |
-| `UAT-13` | Rest timer alerts | `e2e/uat-13-rest-alerts.e2e.ts` | — | Planned (round 2) |
-| `UAT-14` | Minimized workout bar | `e2e/uat-14-minimized-workout.e2e.ts` | — | Planned (round 2) |
-| `UAT-15` | Compact set logging | `e2e/uat-15-compact-sets.e2e.ts` | — | Planned (round 2) |
-| `UAT-16` | Previous values and prefill | `e2e/uat-16-previous-prefill.e2e.ts` | — | Planned (round 2) |
-| `UAT-17` | Drag templates between folders | `e2e/uat-17-template-drag.e2e.ts` | — | Planned (round 2) |
+| `UAT-6` | Create a folder from the template editor | `e2e/uat-6-editor-new-folder.e2e.ts` | 6 | Automated: passing (2026-11-30) |
+| `UAT-7` | Picker keeps the search keyboard | `e2e/uat-7-picker-keyboard.e2e.ts` | 3 | Automated: passing (2026-11-30) |
+| `UAT-8` | Optional template targets | `e2e/uat-8-optional-targets.e2e.ts` | 4 | Automated: passing (2026-11-30) |
+| `UAT-9` | Finish with incomplete sets | `e2e/uat-9-finish-incomplete.e2e.ts` | 5 | Automated: passing (2026-11-30) |
+| `UAT-10` | Dashboard spacing | `e2e/uat-10-dashboard-spacing.e2e.ts` | 8 | Automated: passing (2026-11-30) |
+| `UAT-11` | Background locked under dialogs | `e2e/uat-11-scroll-lock.e2e.ts` | 4 | Automated: passing (2026-11-30) |
+| `UAT-12` | Workout stopwatch | `e2e/uat-12-workout-stopwatch.e2e.ts` | 7 | Automated: passing (2026-11-30) |
+| `UAT-13` | Rest timer alerts | `e2e/uat-13-rest-alerts.e2e.ts` | 6 | Automated: passing (2026-11-30) |
+| `UAT-14` | Minimized workout bar | `e2e/uat-14-minimized-workout.e2e.ts` | 6 | Automated: passing (2026-11-30) |
+| `UAT-15` | Compact set logging | `e2e/uat-15-compact-sets.e2e.ts` | 15 (2 iPhone-only) | Automated: passing (2026-11-30) |
+| `UAT-16` | Previous values and prefill | `e2e/uat-16-previous-prefill.e2e.ts` | 7 | Automated: passing (2026-11-30) |
+| `UAT-17` | Drag templates between folders | `e2e/uat-17-template-drag.e2e.ts` | 8 | Automated: passing (2026-11-30) |
+| `UAT-18` | Delete all data | `e2e/uat-18-delete-data.e2e.ts` | 5 (2 iPhone-only) | Automated: passing (2026-11-30) |
+| `UAT-19` | Cancel workout | `e2e/uat-19-cancel-workout.e2e.ts` | 6 (1 iPhone-only) | Automated: passing (2026-11-30) |
 | `Visual` | Mobile overflow, touch targets, and contrast audit (light & dark) | `e2e/uat-visual.e2e.ts` | 14 ((5 screens + 2 negative controls) × 2 themes, iPhone-only) | Automated: passing (2026-11-29) |
 
-> **Note:** Planned round-2 spec files above are initial filenames; the Test Engineer may consolidate files later, and this document will be resynced after implementation.
+### Automated Suite Summary (`2026-11-30`)
 
-### Automated Suite Summary (`2026-11-29`)
-
-> **Note:** Counts below reflect the completed round-1 baseline; round-2 test counts will be updated after implementation.
-
-- **Playwright E2E (`npm run test:e2e`):** **105 passed / 17 skipped** across the `iphone` and `desktop` projects (`61` test definitions across `11` `e2e/*.e2e.ts` specs = `122` project runs; shared UAT helpers in `e2e/uatHelpers.ts`). All **17 skipped** runs are iPhone-only checks that skip themselves on the `desktop` project via `test.skip(testInfo.project.name !== 'iphone', …)`—every one of them runs and passes on the `iphone` project:
+- **Playwright E2E (`npm run test:e2e`):** **300 passed / 22 skipped / 0 failed** across the `iphone` and `desktop` projects (`161` test definitions across `25` `e2e/*.e2e.ts` specs—`20` UAT/visual specs with `153` tests plus `5` core specs with `8` tests = `322` project runs; shared drivers in `e2e/helpers.ts` and `e2e/uatHelpers.ts`). All **22 skipped** runs are iPhone-only checks that skip on the `desktop` project and run and pass on `iphone`:
   - `e2e/accessibility-smoke.e2e.ts`: bottom-nav 44×44 CSS px target test (`1`)
   - `e2e/uat-2-dashboard.e2e.ts`: two-column template card grid test (`1`)
-  - `e2e/uat-5-exercise-picker.e2e.ts`: no-horizontal-overflow and ≥ 44px controls test (`1`)
+  - `e2e/uat-5-exercise-picker.e2e.ts`: no-horizontal-overflow and ≥ 44 px controls test (`1`)
+  - `e2e/uat-15-compact-sets.e2e.ts`: 375 px compact-row overflow and ≥ 44 px controls audit in light and dark (`2`)
+  - `e2e/uat-18-delete-data.e2e.ts`: "Delete all data" ≥ 44 px target and ≥ 4.5:1 contrast audit in dark and light (`2`)
+  - `e2e/uat-19-cancel-workout.e2e.ts`: bottom "Cancel workout" scroll reachability and unobstructed hit-test above bottom nav (`1`)
   - `e2e/uat-visual.e2e.ts`: 5 UAT screens plus 2 negative controls in both light and dark themes (`14`)
-- **Supporting Vitest unit & component specs (`npm test`, 420 passed across 29 files):**
-  - `src/domain/workoutNames.test.ts` — local time-of-day workout auto-naming and display fallback for legacy unnamed workouts (`UAT-3`)
-  - `src/ExercisePicker.test.tsx` — searchable modal picker, body-part/equipment filters, sort toggle, A–Z jump index, multi-select, disabled `"Added"` rows, and inline creation (`UAT-5`)
-  - `src/HomeDashboard.test.tsx` — quick start/resume, folder CRUD & collapse, template cards, `…` action menus, move sheet, preview dialog, and per-template last-performed dates (`UAT-1`, `UAT-2`, `UAT-4`)
-  - `src/TemplateEditor.test.tsx` — standalone create/edit, folder selection, picker integration, target sets across measurement modes, reorder/remove, and validation/set-cap errors (`UAT-1`)
-  - `src/storage/templateRepository.test.ts` — `TemplateRepository` CRUD, duplicate naming, folder unfiling and order-overflow reindexing, per-template `lastPerformedAt`, and template/set limits (`UAT-1`, `UAT-2`, `UAT-4`)
+- **Supporting Vitest unit & component specs (`npm test`, 814 passed across 60 files):**
+  - `src/domain/workoutNames.test.ts` — revised local time-of-day workout auto-naming (`00:00–05:59` Early morning, `06:00–11:59` Morning; `"Late night"` retired) and display fallback (`UAT-3`)
+  - `src/ExercisePicker.test.tsx` — searchable modal picker, filters, sort toggle, A–Z jump index, search focus retention, `"Clear search"`, and inline creation (`UAT-5`, `UAT-7`)
+  - `src/HomeDashboard.test.tsx`, `src/HomeDashboard.drag.test.tsx`, `src/useTemplateDrag.test.tsx`, `src/templateDrag.test.ts` — quick start/resume, folders, template cards/menus, preview, spacing, and long-press drag-and-drop with auto-scroll (`UAT-1`, `UAT-2`, `UAT-4`, `UAT-10`, `UAT-17`)
+  - `src/TemplateEditor.test.tsx`, `src/templateDraft.test.ts`, `src/storage/templateRepository.test.ts` — standalone template editor, inline `"New folder"`, optional blank set targets, and template/folder limits (`UAT-1`, `UAT-6`, `UAT-8`)
+  - `src/useScrollLock.test.tsx`, `src/useFocusTrap.test.tsx`, `src/ConfirmDialog.test.tsx`, `src/Sheet.test.tsx` — ref-counted backdrop scroll lock and focus return across busy/disabled triggers (`UAT-11`)
+  - `src/WorkoutHeader.test.tsx`, `src/WorkoutDetailsSheet.test.tsx`, `src/ExerciseSetCard.test.tsx`, `src/SetRow.test.tsx`, `src/RestRow.test.tsx`, `src/SwipeToDelete.test.tsx`, `src/WorkoutLogger.test.tsx`, `src/WorkoutLogger.finish.test.tsx`, `src/useWorkoutSets.test.tsx`, `src/useWorkoutSets.timers.test.tsx`, `src/useFinishWorkout.test.tsx`, `src/storage/setRepository.test.ts` — sticky elapsed header, compact set/rest rows, swipe-to-delete, previous-session prefill, incomplete-set finish flow, and cancel workout (`UAT-9`, `UAT-12`, `UAT-15`, `UAT-16`, `UAT-19`)
+  - `src/ActiveTimerBanner.test.tsx`, `src/ActiveTimerBanner.requery.test.tsx`, `src/domain/restTimer.test.ts`, `src/restAlerts.test.ts`, `src/RestAlertSettings.test.tsx`, `src/workoutTimerStorage.test.ts` — `completedAt`-based active rest, event-driven requery, minimized workout bar, Web Audio chime, and background notifications (`UAT-13`, `UAT-14`)
+  - `src/DeleteDataSection.test.tsx`, `src/SettingsPanel.deleteData.test.tsx`, `src/storage/resetData.test.ts` — Settings "Delete all data" confirmation, atomic IndexedDB + `localStorage` wipe, and preserved offline cache (`UAT-18`)
 - **Touch-target decision (WCAG 2.5.8):** Picker row checkboxes (`<input type="checkbox">`) are `24×24px` visually, but sit inside a full-width `56px`-tall `<label class="picker-row">`. Because activating any part of the `<label>` toggles the checkbox, the row `<label>` is the effective hit target. `e2e/uat-visual.e2e.ts` evaluates label-aware effective bounding boxes (`closest('label')` or `label[for]`) and verifies the auditor with two negative controls per theme: a `20×20px` button and low-contrast text are flagged, whereas a `24px` checkbox inside a full-width `56px` `<label>` passes.
+
+### Accepted Behaviour Clarifications
+
+During UAT round-2 verification, the following concrete UI/domain behaviours were confirmed and locked in by the specs:
+
+- **Partial previous session seeds completed count only (`UAT-16`):** When a previous workout had unchecked sets discarded on finish, the next workout adding that exercise seeds only as many rows—and `Previous` values—as sets that were actually completed (at least 1 row when none existed previously).
+- **Unchecking `✓` keeps the rest row (`UAT-15`):** Unchecking a completed set reverts `completedAt` to `undefined` (stopping any running rest countdown) while keeping the set's rest row and configured duration visible beneath the row unless explicitly removed.
+- **Reload lands on Home with "Resume workout" (`UAT-12`):** Reloading the page during an active workout opens the Home dashboard showing **Resume workout** (rather than routing straight into the workout view), while preserving the original `startedAt` elapsed clock once resumed or viewed in the minimized bar.
+- **Finished view shows `"Duration … min"` (`UAT-12`):** Opening a completed workout in History displays its final duration under a `Duration` definition list entry formatted in minutes (for example, `7 min` for a `7:30` session), while the in-session finished header displays `Completed · m:ss`.
+- **Notifications on iPhone require the installed app (`UAT-13`):** On iOS, the Web Notifications API is only exposed to Home Screen web apps (`standalone` display mode); in a regular iPhone browser tab, Settings disables **Rest timer notifications** and instructs the user to use **Add to Home Screen** first.
 
 ---
 
@@ -240,3 +273,7 @@ Quick-glance notes for spot-checking behaviors on an iPhone (375–390 px, iOS S
   - Start from a template or add a previously completed exercise; verify `Previous` shows per-set history from the most recent completed workout and rows prefill from previous values (or template targets).
 - **UAT-17 — Drag templates between folders**
   - Long-press a template card to lift and drop it onto another folder (expanded or collapsed) or **My templates** (including when empty), confirming normal scroll, tap-to-preview, and **Move to folder** still work.
+- **UAT-18 — Delete all data**
+  - In Settings → **Your data**, check the muted note above **Delete all data**, confirm **Cancel** leaves all data untouched, and confirm **Delete everything** resets to Home's clean first-run state while offline support stays active.
+- **UAT-19 — Cancel workout**
+  - Cancel an in-progress workout from both the bottom **Cancel workout** button and **Workout options → Cancel workout**, confirming **Cancel** keeps the session intact while confirming deletes the session/sets, hides the minimized bar, and preserves History.

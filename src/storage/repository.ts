@@ -278,6 +278,7 @@ export class WorkoutRepository {
   /** Accepts legacy template names up to 200 characters and truncates them to 80 on write. */
   async importBackup(backup: BackupFileInput, mode: ImportMode): Promise<void> {
     if (mode !== 'merge' && mode !== 'replace') throw new Error('Choose merge or replace to import a backup.')
+    const importedAt = Date.now()
     const { data } = normalizeBackup(backup)
     const tx = (await this.database()).transaction(backupStores, 'readwrite')
     const done = tx.done
@@ -313,7 +314,7 @@ export class WorkoutRepository {
           templateFolders: folderIds.size, starterExerciseIds: preferences?.starterExerciseIds?.length ?? 0,
         })
       }
-      validateImportedWorkoutRows(workouts, entries, sets.values())
+      validateImportedWorkoutRows(workouts, entries, sets.values(), importedAt)
       validateImportedTemplates(templates.values(), folderIds)
 
       if (mode === 'replace') {

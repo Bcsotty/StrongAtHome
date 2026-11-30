@@ -36,12 +36,16 @@ export function validateImportedTemplates(templates: Iterable<WorkoutTemplate>, 
 }
 
 export function validateImportedWorkoutRows(
-  workouts: ReadonlyMap<string, Workout>, entries: ReadonlyMap<string, WorkoutExercise>, sets: Iterable<SetEntry>,
+  workouts: ReadonlyMap<string, Workout>, entries: ReadonlyMap<string, WorkoutExercise>, sets: Iterable<SetEntry>, importedAt: number,
 ): void {
+  const latestActiveTime = importedAt + 24 * 60 * 60 * 1000
   let activeId: string | undefined
   for (const workout of workouts.values()) {
     if (workout.completedAt !== undefined) continue
     if (activeId !== undefined) throw new Error('Cannot import: only one in-progress workout is allowed.')
+    if (Date.parse(workout.startedAt) > latestActiveTime) {
+      throw new Error('The in-progress workout start time cannot be more than 24 hours in the future.')
+    }
     activeId = workout.id
   }
   for (const entry of entries.values()) {
@@ -53,6 +57,9 @@ export function validateImportedWorkoutRows(
     const entry = entries.get(set.workoutExerciseId)
     if (!entry) throw new Error(`Workout exercise "${set.workoutExerciseId}" not found for set "${set.id}".`)
     if (entry.workoutId === activeId) {
+      if (set.completedAt !== undefined && Date.parse(set.completedAt) > latestActiveTime) {
+        throw new Error('A set in the in-progress workout cannot be completed more than 24 hours in the future.')
+      }
       const count = (countByEntry.get(entry.id) ?? 0) + 1
       assertWorkoutSetLimits(count, ++activeSetCount)
       countByEntry.set(entry.id, count)

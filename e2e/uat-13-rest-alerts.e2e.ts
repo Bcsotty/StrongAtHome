@@ -78,6 +78,16 @@ async function seedRestSettings(page: Page, settings: { sound: boolean; notifica
   }, settings)
 }
 
+/**
+ * On iOS, notifications are only offered to an app installed to the Home Screen (src/restAlerts.ts `notificationAvailability`).
+ * The iPhone project emulates iOS in a browser tab, so report it as installed; the desktop project already reports "ready".
+ */
+async function treatAsInstalledIosApp(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true })
+  })
+}
+
 async function alerts(page: Page): Promise<AlertRecord> {
   return page.evaluate(() => (window as unknown as { __alerts: AlertRecord }).__alerts)
 }
@@ -143,6 +153,7 @@ test.describe('rest alerts', () => {
   })
 
   test('a hidden app with notifications enabled shows one "Rest finished — <exercise>" notification', async ({ page }) => {
+    await treatAsInstalledIosApp(page)
     await seedRestSettings(page, { sound: true, notifications: true })
     await pinClock(page, start)
     await startRestingWorkout(page)
@@ -168,6 +179,7 @@ test.describe('rest alerts', () => {
   })
 
   test('the Settings defaults are sound on and notifications off, and both toggles persist', async ({ page }) => {
+    await treatAsInstalledIosApp(page)
     await page.goto('/')
     await openNav(page, 'Settings')
 

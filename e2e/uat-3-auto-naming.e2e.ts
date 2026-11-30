@@ -85,7 +85,8 @@ test.describe('UAT-3 workout auto-naming', () => {
 
     await openWorkoutOptions(page, 'Edit name & notes')
     const sheet = page.getByRole('dialog', { name: 'Workout details' })
-    await sheet.getByRole('textbox', { name: 'Workout name', exact: true }).fill('Leg day')
+    // The field is labelled "Workout name" followed by a visible "Optional" tag, so its accessible name is "Workout name Optional".
+    await sheet.getByRole('textbox', { name: /^Workout name\b/ }).fill('Leg day')
     await sheet.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Workout details saved.' })).toBeVisible()
 

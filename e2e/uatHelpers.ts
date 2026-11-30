@@ -235,13 +235,21 @@ export function activeWorkoutHeading(page: Page): Locator {
 export async function completeTemplateWorkout(page: Page, exerciseNames: string[]): Promise<void> {
   for (const name of exerciseNames) {
     const toggles = page.getByRole('button', { name: new RegExp(`^Complete set \\d+ of ${escapeRegExp(name)}$`) })
+    // Wait for the template's rows to render before counting: a count read too early sees no rows and completes nothing.
+    await expect(toggles.first()).toBeVisible()
     const count = await toggles.count()
     for (let index = 0; index < count; index += 1) {
       const toggle = toggles.nth(index)
-      if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
+      if ((await toggle.getAttribute('aria-pressed')) !== 'true') {
+        await toggle.click()
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      }
     }
   }
-  await page.getByRole('button', { name: 'Finish workout', exact: true }).click()
+  // The header's Finish stays disabled until a set is complete, so wait for it to enable rather than clicking into a disabled control.
+  const finish = page.getByRole('button', { name: 'Finish workout', exact: true }).first()
+  await expect(finish).toBeEnabled()
+  await finish.click()
   const confirm = page.getByRole('dialog', { name: 'Finish this workout?', exact: true })
   await confirm.getByRole('button', { name: 'Finish workout', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Workout finished and saved on this device.' })).toBeVisible()

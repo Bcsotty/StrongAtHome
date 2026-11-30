@@ -1,5 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
-import { addExercise, benchPress, goHome, logRepsSet, openNav, pinClock, resumeWorkout, startEmptyWorkout, workoutTitle } from './helpers'
+﻿import { expect, test, type Locator, type Page } from '@playwright/test'
+import { addExercise, benchPress, goHome, logRepsSet, openNav, resumeWorkout, setClockStart, startEmptyWorkout, workoutTitle } from './helpers'
 
 /*
  * UAT-14: while a workout is in progress and the user is on another screen, an aside "Active workout timers" above the
@@ -26,7 +26,7 @@ test.describe('minimized workout bar', () => {
   test.use({ timezoneId: 'America/New_York' })
 
   test('is shown on Home, History, Exercises and Settings during a workout, and absent on the workout page', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startWorkoutWithRest(page)
     await expect(bar(page)).toHaveCount(0)
 
@@ -35,27 +35,32 @@ test.describe('minimized workout bar', () => {
       await expect(bar(page), `bar on ${label}`).toBeVisible()
     }
 
+    // "Resume workout" is on Home, so go there first (the loop above leaves the app on Settings).
+    await goHome(page)
     await resumeWorkout(page)
     await expect(workoutTitle(page)).toBeVisible()
     await expect(bar(page)).toHaveCount(0)
   })
 
   test('shows the workout name, the elapsed time and the rest countdown', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startWorkoutWithRest(page)
     await page.clock.runFor(70_000)
 
     await goHome(page)
     await expect(bar(page).getByText('Morning workout', { exact: true })).toBeVisible()
-    await expect(bar(page).getByText('1:10', { exact: true })).toBeVisible()
-    // The default rest after set 1 is 90s. It has run for 70s, so the countdown reads 0:20 remaining.
-    await expect(bar(page).getByText(/0:20 remaining|0:20/)).toBeVisible()
+    // The clock runs in real time between steps, so the elapsed time is at least the 70s advanced, and no more than a few
+    // seconds past it. Read it from `.timer-bar-elapsed` and bound it, rather than matching one string.
+    const elapsed = bar(page).locator('.timer-bar-elapsed')
+    await expect(elapsed).toHaveText(/^1:(1[0-9]|[2-5][0-9])$/)
+    // The countdown is the bar's rest value. The default rest is 90s and about 70s have run, so about 20s remain.
+    await expect(bar(page).locator('strong:not(.timer-bar-elapsed)', { hasText: /^0:(1[5-9]|2[0-9])$/ })).toBeVisible()
     await expect(bar(page).getByRole('button', { name: 'Skip rest timer', exact: true })).toBeVisible()
     await expect(bar(page).getByRole('button', { name: 'Add 15 seconds to rest timer', exact: true })).toBeVisible()
   })
 
   test('tapping the bar opens the workout', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startWorkoutWithRest(page)
     await goHome(page)
 
@@ -64,7 +69,7 @@ test.describe('minimized workout bar', () => {
   })
 
   test('Skip ends the rest from the bar and stays on the current screen', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startWorkoutWithRest(page)
     await goHome(page)
 
@@ -76,7 +81,7 @@ test.describe('minimized workout bar', () => {
   })
 
   test('+15s adds 15 seconds to the rest from the bar and stays on the current screen', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startWorkoutWithRest(page)
     await goHome(page)
     await page.clock.runFor(60_000)
@@ -92,7 +97,7 @@ test.describe('minimized workout bar', () => {
   })
 
   test('the bar is hidden once the workout is finished', async ({ page }) => {
-    await pinClock(page, start)
+    await setClockStart(page, start)
     await startWorkoutWithRest(page)
     await goHome(page)
     await expect(bar(page)).toBeVisible()

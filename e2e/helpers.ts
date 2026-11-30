@@ -164,6 +164,15 @@ export async function pinClock(page: Page, time: Date): Promise<void> {
   await page.clock.pauseAt(new Date(time.getTime() + 1_000))
 }
 
+/**
+ * Installs the clock at `time` but lets it run. Use this when a spec needs a fixed local start time (e.g. the auto-name
+ * hour) but not frozen timers: pausing the clock stalls the IndexedDB reads that drive the minimized bar and settings, so
+ * the bar never attaches under `pinClock`. The spec then reads state with the real clock running.
+ */
+export async function setClockStart(page: Page, time: Date): Promise<void> {
+  await page.clock.install({ time })
+}
+
 /** Opens a "Workout options" menu item (Edit name & notes, Save as template, Cancel workout). */
 export async function openWorkoutOptions(page: Page, item: string): Promise<void> {
   await page.getByRole('button', { name: 'Workout options', exact: true }).click()

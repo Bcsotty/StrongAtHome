@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { addExercise, benchPress, logRepsSet, navButton, startEmptyWorkout } from './helpers'
+import { addExercise, benchPress, loggedSets, logRepsSet, navButton, startEmptyWorkout, workoutTitle } from './helpers'
 
 const MIN_TARGET_PX = 44
 
@@ -40,6 +40,9 @@ test('the finish dialog traps focus, and Escape closes it without finishing the 
 
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
-  await expect(page.getByText('In progress', { exact: true })).toBeVisible()
+  // Escape closes the dialog without finishing: the workout is still open, with its logged set and Finish still enabled.
+  await expect(workoutTitle(page)).toBeVisible()
+  await expect(loggedSets(page, benchPress)).toHaveCount(1)
+  await expect(finish).toBeEnabled()
   await expect(finish).toBeFocused()
 })

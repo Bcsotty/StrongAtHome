@@ -21,7 +21,8 @@ test('logs a workout, resumes it after a reload, and shows it in Home and Histor
   await expect(setField(page, benchPress, 2, 'Reps')).toHaveValue('6')
   await expect(loadField(page, benchPress, 2)).toHaveValue('-10')
   await expect(loggedSets(page, plank)).toHaveCount(1)
-  await expect(setField(page, plank, 1, 'Time')).toHaveValue('60')
+  // The Time field shows m:ss, so 60 seconds reads "1:00" (the UAT contract's format).
+  await expect(setField(page, plank, 1, 'Time')).toHaveValue('1:00')
 
   await finishWorkout(page)
 

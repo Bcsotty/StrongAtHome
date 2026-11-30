@@ -7,6 +7,7 @@ import { HomeDashboard } from './HomeDashboard'
 import { TemplateEditor } from './TemplateEditor'
 import { displayWorkoutName } from './domain/workoutNames'
 import { ActiveTimerBanner } from './ActiveTimerBanner'
+import { StorageBlockedBanner } from './StorageBlockedBanner'
 import { workoutRepository } from './storage/repository'
 import type { HomeStats, ThemePreference, WorkoutSummary } from './domain/types'
 
@@ -110,6 +111,7 @@ export function App() {
           <span aria-hidden="true">{theme === 'dark' ? '☼' : '☾'}</span>
         </button>
       </header>
+      <StorageBlockedBanner />
 
       {activePage === 'Exercises' ? <ExerciseCatalog /> : activePage === 'Settings' ? <SettingsPanel theme={theme} onThemeChange={changeTheme} onDataChanged={() => void handleDataChanged()} /> : activePage === 'History' ? <WorkoutHistory key={historyVisit} initialWorkoutId={historyWorkoutId} onStartWorkout={() => setActivePage('Home')} /> : activePage === 'Workout' ? <WorkoutLogger onExit={() => setActivePage('Home')} /> : activePage === 'Template' ? <TemplateEditor templateId={editingTemplateId} onSaved={() => setActivePage('Home')} onCancel={() => setActivePage('Home')} /> : <>
       <section className="welcome" id="home" aria-labelledby="welcome-title">

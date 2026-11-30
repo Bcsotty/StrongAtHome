@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { reportStorageError } from '../storageErrors'
 import type { AppPreferences, Exercise, SetEntry, TemplateFolder, Workout, WorkoutExercise, WorkoutTemplate } from '../domain/types'
 
 export const DATABASE_NAME = 'strong-at-home'
@@ -72,7 +73,9 @@ export function openWorkoutDatabase(name = DATABASE_NAME): Promise<IDBPDatabase<
       if (blockedTimer !== undefined) return
       blockedTimer = setTimeout(() => {
         timedOut = true
-        rejectBlocked?.(new DatabaseBlockedError())
+        const error = new DatabaseBlockedError()
+        reportStorageError(error) // Screens keep their own messages; the app-level banner shows the real cause.
+        rejectBlocked?.(error)
       }, BLOCKED_GRACE_MS)
     },
     blocking(_current, _next, event) {

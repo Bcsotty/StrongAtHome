@@ -12,6 +12,12 @@ import { addExercise, benchPress, goHome, logRepsSet, openNav, pinClock, startEm
 
 const start = new Date('2026-11-29T09:00:00-05:00')
 
+/**
+ * One chime starts two oscillators, one per tone (`CHIME_TONES` in src/restAlerts.ts). Chime counts below are
+ * oscillator starts divided by this, so a single chime reads as 1.
+ */
+const OSCILLATORS_PER_CHIME = 2
+
 interface AlertRecord {
   oscillators: number
   notifications: Array<{ title: string; tag?: string }>
@@ -129,11 +135,11 @@ test.describe('rest alerts', () => {
 
     await page.clock.runFor(180_000)
     await expect(page.getByRole('status').filter({ hasText: 'Rest finished for Barbell bench press' })).toBeAttached()
-    expect((await alerts(page)).oscillators - before, 'the chime plays exactly once at 0').toBe(1)
+    expect((await alerts(page)).oscillators - before, 'the chime plays exactly once at 0').toBe(OSCILLATORS_PER_CHIME)
 
     // Further time does not replay the chime for the same rest.
     await page.clock.runFor(30_000)
-    expect((await alerts(page)).oscillators - before).toBe(1)
+    expect((await alerts(page)).oscillators - before).toBe(OSCILLATORS_PER_CHIME)
   })
 
   test('Skip ends the rest with no chime and no "Rest finished" announcement', async ({ page }) => {

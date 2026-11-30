@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { addExercise, benchPress, finishWorkout, goHome, openFirstHistoryWorkout, pinClock, resumeWorkout, startEmptyWorkout, workoutTitle } from './helpers'
+import { addExercise, benchPress, finishWorkout, goHome, logRepsSet, openFirstHistoryWorkout, pinClock, resumeWorkout, startEmptyWorkout, workoutTitle } from './helpers'
 
 /*
  * UAT-12: the workout shows its elapsed time (m:ss, or h:mm:ss after an hour) measured from the workout start. The time
@@ -104,7 +104,10 @@ test('a second workout starts its own clock at 0:00', async ({ page }) => {
   await pinClock(page, start)
   await page.goto('/')
   await startEmptyWorkout(page)
+  await addExercise(page, benchPress)
+  await logRepsSet(page, benchPress, { reps: '8', load: '20' }, 1)
   await page.clock.runFor(10 * 60_000)
+  // A completed set keeps the workout; with no completed set, finishing would discard it (UAT-9).
   await finishWorkout(page)
 
   await page.clock.runFor(60 * 60_000)

@@ -9,11 +9,19 @@ import { createTemplate, startFromPreview } from './uatHelpers'
  */
 
 /**
- * The Previous cell for set `set` of an exercise: the n-th Previous value in the card, in row order. Values are matched by
- * their visible format ("+15 kg × 9", "9 reps", "1:30" or "—"), since the contract names the Previous text but not its element.
+ * The Previous value for set `set`: the text that follows that row's "Previous:" label. Anchored on the label because a
+ * rest value (e.g. "1:30") is also a time string, so matching by format alone reads the rest as history.
  */
 function previousCell(page: Page, exercise: string, set: number): Locator {
-  return exerciseCard(page, exercise).getByText(/^(\+?-?\d+(\.\d+)? (kg|lb) × \d+|\d+ reps|\d+:\d{2}|—)$/).nth(set - 1)
+  // Each set row renders one `.set-previous` span, "Previous: <value>", in set order. Its "Previous:" label is a
+  // visually hidden span inside it, so the value is the span's text minus that label. Callers compare the stripped text.
+  return exerciseCard(page, exercise).locator('.set-previous').nth(set - 1)
+}
+
+/** Expects the Previous cell to hold `value` (e.g. "+15 kg × 9", "—"), comparing the text after the "Previous:" label. */
+async function expectPrevious(cell: Locator, value: string | RegExp): Promise<void> {
+  const label = /^Previous:\s*/
+  await expect(cell).toHaveText(value instanceof RegExp ? new RegExp(`${label.source}(${value.source})$`) : new RegExp(`${label.source}${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`))
 }
 
 /** Completes a workout with the given sets, so it becomes the most recent completed one for `exercise`. */
@@ -38,8 +46,8 @@ test.describe('Previous values and prefill', () => {
     await addExercise(page, benchPress)
 
     // The previous workout's sets appear in the Previous column, one per row.
-    await expect(previousCell(page, benchPress, 1)).toHaveText(/15 kg × 9|15 lb × 9/)
-    await expect(previousCell(page, benchPress, 2)).toHaveText(/20 kg × 7|20 lb × 7/)
+    await expectPrevious(previousCell(page, benchPress, 1), /(\+?15 (kg|lb)) × 9/)
+    await expectPrevious(previousCell(page, benchPress, 2), /(\+?20 (kg|lb)) × 7/)
 
     // Row count matches last time (2), and the inputs are prefilled from the previous sets.
     await expect(completeToggles(page, benchPress)).toHaveCount(2)
@@ -59,7 +67,7 @@ test.describe('Previous values and prefill', () => {
     await goHome(page)
     await startEmptyWorkout(page)
     await addExercise(page, plank)
-    await expect(previousCell(page, plank, 1)).toHaveText('1:30')
+    await expectPrevious(previousCell(page, plank, 1), '1:30')
     await expect(setField(page, plank, 1, 'Time')).toHaveValue('1:30')
   })
 
@@ -69,7 +77,7 @@ test.describe('Previous values and prefill', () => {
     await addExercise(page, benchPress)
 
     await expect(completeToggles(page, benchPress)).toHaveCount(1)
-    await expect(previousCell(page, benchPress, 1)).toHaveText('—')
+    await expectPrevious(previousCell(page, benchPress, 1), '—')
   })
 
   test('a template-started workout creates one row per template target, and the first row shows the target', async ({ page }) => {
@@ -94,7 +102,7 @@ test.describe('Previous values and prefill', () => {
     await expect(completeToggles(page, plank)).toHaveCount(2)
     await expect(setField(page, plank, 1, 'Time')).toHaveValue('0:45')
     await expect(setField(page, plank, 2, 'Time')).toHaveValue('1:00')
-    await expect(previousCell(page, plank, 1)).toHaveText('—')
+    await expectPrevious(previousCell(page, plank, 1), '—')
   })
 
   test('a template start uses the previous set at that index when one exists, otherwise the target', async ({ page }) => {
@@ -115,7 +123,7 @@ test.describe('Previous values and prefill', () => {
     await expect(setField(page, benchPress, 3, 'Reps')).toHaveValue('6')
   })
 
-  test('a partially completed previous session shows "—" for the sets it never completed', async ({ page }) => {
+  test('a partially completed previous session shows only its completed sets, and adds no row for the unfinished set', async ({ page }) => {
     await page.goto('/')
     await startEmptyWorkout(page)
     await addExercise(page, benchPress)
@@ -130,8 +138,10 @@ test.describe('Previous values and prefill', () => {
     await startEmptyWorkout(page)
     await addExercise(page, benchPress)
 
-    await expect(previousCell(page, benchPress, 1)).toHaveText(/15 (kg|lb) × 9/)
-    await expect(previousCell(page, benchPress, 2)).toHaveText(/20 (kg|lb) × 7/)
-    await expect(previousCell(page, benchPress, 3)).toHaveText('—')
+    // The previous session completed 2 of its 3 sets, so the new exercise has 2 rows and 2 Previous values.
+    await expect(completeToggles(page, benchPress)).toHaveCount(2)
+    await expectPrevious(previousCell(page, benchPress, 1), /(\+?15 (kg|lb)) × 9/)
+    await expectPrevious(previousCell(page, benchPress, 2), /(\+?20 (kg|lb)) × 7/)
+    await expect(previousCell(page, benchPress, 3)).toHaveCount(0)
   })
 })

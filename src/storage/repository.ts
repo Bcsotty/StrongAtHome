@@ -25,12 +25,12 @@ import type {
   WorkoutTemplate,
 } from '../domain/types'
 import {
-  assertTemplateExerciseLimits, assertTotalTemplateTargetSets, assertValid, MAX_DEFAULT_REST_SECONDS, MAX_TEMPLATE_NAME_LENGTH,
+  assertValid, MAX_DEFAULT_REST_SECONDS, MAX_TEMPLATE_NAME_LENGTH,
   validateExercise, validateWorkout, validateWorkoutExercise,
 } from '../domain/validation'
 import { autoWorkoutName } from '../domain/workoutNames'
 import { normalizeBackup } from './backup'
-import { validateImportedWorkoutRows } from './backupImportValidation'
+import { validateImportedTemplates, validateImportedWorkoutRows, validateMergedRecordCounts } from './backupImportValidation'
 import { openWorkoutDatabase } from './database'
 import { SetRepository, type FinishWorkoutResult, type SetCompletionValues, type SetCounts } from './setRepository'
 import { TemplateRepository } from './templateRepository'
@@ -284,8 +284,9 @@ export class WorkoutRepository {
     // Observe transaction rejection even if an individual request fails first.
     void done.catch(() => {})
     try {
-      const [existingWorkouts, existingEntries, existingSets, existingTemplates, existingFolderIds, existingPreferences] = mode === 'merge'
+      const [existingExerciseIds, existingWorkouts, existingEntries, existingSets, existingTemplates, existingFolderIds, existingPreferences] = mode === 'merge'
         ? await Promise.all([
+          tx.objectStore('exercises').getAllKeys(),
           tx.objectStore('workouts').getAll(),
           tx.objectStore('workoutExercises').getAll(),
           tx.objectStore('sets').getAll(),
@@ -293,7 +294,7 @@ export class WorkoutRepository {
           tx.objectStore('templateFolders').getAllKeys(),
           tx.objectStore('preferences').get('app'),
         ])
-        : [[], [], [], [], [], undefined] as const
+        : [[], [], [], [], [], [], undefined] as const
       const workouts = recordsById(existingWorkouts, data.workouts)
       const entries = recordsById(existingEntries, data.workoutExercises, {
         parentKey: 'workoutId', label: 'workout exercise', parentLabel: 'workout',
@@ -303,20 +304,17 @@ export class WorkoutRepository {
       })
       const preferences = clampRestPreference(mode === 'merge' ? mergePreferences(existingPreferences, data.preferences) : data.preferences)
 
-      validateImportedWorkoutRows(workouts, entries, sets.values())
-
       const folderIds = new Set([...existingFolderIds, ...data.templateFolders.map(({ id }) => id)])
-      let totalTemplateTargetSets = 0
-      for (const template of recordsById(existingTemplates, data.templates).values()) {
-        assertTemplateExerciseLimits(template.exercises)
-        for (const { targetSets } of template.exercises) {
-          totalTemplateTargetSets += targetSets.length
-          assertTotalTemplateTargetSets(totalTemplateTargetSets)
-        }
-        if (template.folderId !== undefined && !folderIds.has(template.folderId)) {
-          throw new Error(`Template folder "${template.folderId}" not found for template "${template.id}".`)
-        }
+      const templates = recordsById(existingTemplates, data.templates)
+      if (mode === 'merge') {
+        validateMergedRecordCounts({
+          exercises: new Set([...existingExerciseIds, ...data.exercises.map(({ id }) => id)]).size,
+          workouts: workouts.size, workoutExercises: entries.size, sets: sets.size, templates: templates.size,
+          templateFolders: folderIds.size, starterExerciseIds: preferences?.starterExerciseIds?.length ?? 0,
+        })
       }
+      validateImportedWorkoutRows(workouts, entries, sets.values())
+      validateImportedTemplates(templates.values(), folderIds)
 
       if (mode === 'replace') {
         await Promise.all(backupStores.map(async (name) => tx.objectStore(name).clear()))

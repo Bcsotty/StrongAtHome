@@ -1,6 +1,39 @@
-import type { SetEntry, Workout, WorkoutExercise } from '../domain/types'
-import { assertValid, validateSetEntry } from '../domain/validation'
+import type { SetEntry, Workout, WorkoutExercise, WorkoutTemplate } from '../domain/types'
+import { assertTemplateExerciseLimits, assertTotalTemplateTargetSets, assertValid, validateSetEntry } from '../domain/validation'
+import { BACKUP_RECORD_LIMITS } from './backup'
 import { assertWorkoutSetLimits } from './workoutSetLimits'
+
+const recordLabels = {
+  exercises: 'exercises', workouts: 'workouts', workoutExercises: 'workout exercises', sets: 'sets',
+  templates: 'templates', templateFolders: 'template folders', starterExerciseIds: 'starter exercise IDs',
+} as const
+
+type MergedRecord = keyof typeof recordLabels
+
+export function validateMergedRecordCounts(counts: Record<MergedRecord, number>): void {
+  for (const key of Object.keys(recordLabels) as MergedRecord[]) {
+    const limit = BACKUP_RECORD_LIMITS[key]
+    const label = recordLabels[key]
+    if (counts[key] > limit) {
+      const remove = key === 'templateFolders' ? 'folders' : label
+      throw new Error(`Merging would exceed the limit of ${limit} ${label}. Use Replace or remove some ${remove} first.`)
+    }
+  }
+}
+
+export function validateImportedTemplates(templates: Iterable<WorkoutTemplate>, folderIds: ReadonlySet<string>): void {
+  let total = 0
+  for (const template of templates) {
+    assertTemplateExerciseLimits(template.exercises)
+    for (const { targetSets } of template.exercises) {
+      total += targetSets.length
+      assertTotalTemplateTargetSets(total)
+    }
+    if (template.folderId !== undefined && !folderIds.has(template.folderId)) {
+      throw new Error(`Template folder "${template.folderId}" not found for template "${template.id}".`)
+    }
+  }
+}
 
 export function validateImportedWorkoutRows(
   workouts: ReadonlyMap<string, Workout>, entries: ReadonlyMap<string, WorkoutExercise>, sets: Iterable<SetEntry>,

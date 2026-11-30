@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SetEntry } from './domain/types'
 import { MAX_DURATION_SECONDS, MAX_LOAD_ADJUSTMENT_KG, MAX_REPS } from './domain/validation'
-import { flipLoadSign, formatPrevious, mergeBests, newBestLabels, parseRowDraft, requiredMissing, toRowDraft, valuesOf } from './workoutSetRows'
+import { flipLoadSign, formatPrevious, mergeBests, newBestLabels, parseRowDraft, requiredMissing, sameValues, toRowDraft, valuesOf } from './workoutSetRows'
 
 const LB = 0.45359237
 
@@ -115,5 +115,15 @@ describe('personal bests', () => {
     const merged = mergeBests({ maxReps: 10, completedSetCount: 3 }, set({ reps: 12, loadAdjustmentKg: -5 }))
     expect(merged).toMatchObject({ maxReps: 12, completedSetCount: 3, greatestLoadAdjustmentKg: -5 })
     expect(merged.longestDurationSeconds).toBeUndefined()
+  })
+})
+
+describe('sameValues', () => {
+  it('compares only the values the measurement mode records', () => {
+    const a = set({ reps: 5, durationSeconds: 30, loadAdjustmentKg: 20 })
+    expect(sameValues(a, set({ reps: 5, durationSeconds: 99, loadAdjustmentKg: 20 }), 'reps-load')).toBe(true)
+    expect(sameValues(a, set({ reps: 6, durationSeconds: 30, loadAdjustmentKg: 20 }), 'reps-load')).toBe(false)
+    expect(sameValues(a, set({ reps: 5, durationSeconds: 30, loadAdjustmentKg: 22.5 }), 'reps-load')).toBe(false)
+    expect(sameValues(a, set({ reps: 9, durationSeconds: 31 }), 'time')).toBe(false)
   })
 })

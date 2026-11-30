@@ -68,6 +68,8 @@
 .set-stopwatch { color: var(--sc-accent); background: var(--sc-cell); font-variant-numeric: tabular-nums; }
 .set-stopwatch.is-running { color: var(--on-green); background: var(--green); }
 .set-add { color: var(--sc-accent); background: color-mix(in srgb, var(--green) 14%, var(--sc-surface)); }
+.set-add:disabled { opacity: 0.55; cursor: not-allowed; }
+.set-limit-hint { margin: 4px 0 0; font-size: 13px; text-align: center; color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) {
   .swipe-content, .rest-progress { transition: none; }

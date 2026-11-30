@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ActiveTimerBanner } from './ActiveTimerBanner'
 import { stopwatchStorageKey, restTimerStorageKey } from './domain/timers'
 import * as restAlerts from './restAlerts'
 import { closeWorkoutDatabase } from './storage/database'
 import { WorkoutRepository } from './storage/repository'
+import { notifyWorkoutChanged } from './workoutEvents'
 import type { Exercise } from './domain/types'
 
 vi.mock('./restAlerts', async (importOriginal) => ({ ...await importOriginal<typeof import('./restAlerts')>(), alertRestFinished: vi.fn(() => 'none') }))
@@ -127,12 +128,14 @@ describe('ActiveTimerBanner rest alerts', () => {
     const getActiveWorkout = vi.spyOn(repository, 'getActiveWorkout')
     renderBanner()
     const status = screen.getByRole('status')
-    // Wait until at least one refresh has completed so later changes are real changes.
-    await waitFor(() => expect(getActiveWorkout.mock.calls.length).toBeGreaterThan(1), { timeout: 4000 })
+    // Wait until the first refresh has completed so later changes are real changes.
+    await waitFor(() => expect(getActiveWorkout).toHaveBeenCalled())
+    await screen.findByLabelText(/active workout timers/i)
     expect(status).toBeEmptyDOMElement()
 
     // Start: announced once.
     localStorage.setItem(stopwatchStorageKey(entry.id), (Date.now() - 5_000).toString())
+    act(() => notifyWorkoutChanged())
     await waitFor(() => expect(status).toHaveTextContent('Stopwatch started for Plank'), { timeout: 4000 })
     const banner = screen.getByLabelText(/active workout timers/i)
     expect(banner).not.toHaveAttribute('aria-live')
@@ -153,16 +156,19 @@ describe('ActiveTimerBanner rest alerts', () => {
 
     // Stop: announced.
     localStorage.removeItem(stopwatchStorageKey(entry.id))
+    act(() => notifyWorkoutChanged())
     await waitFor(() => expect(status).toHaveTextContent('Stopwatch stopped for Plank'), { timeout: 4000 })
 
     // Rest starts with its duration, can be extended, then finishes with exactly one alert.
     const set = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, durationSeconds: 30, restSecondsAfter: 90 })
+    act(() => notifyWorkoutChanged())
     await waitFor(() => expect(status).toHaveTextContent(/Rest started for Plank, 1 minute 30 seconds|Rest started for Plank, 1 minute 29 seconds/), { timeout: 4000 })
     fireEvent.click(screen.getByRole('button', { name: /add 15 seconds to rest timer/i }))
     expect(status).toHaveTextContent(/Rest extended by 15 seconds, 1 minute \d+ seconds? remaining|Rest extended by 15 seconds, 1 minute remaining/)
     expect(restAlerts.alertRestFinished).not.toHaveBeenCalled()
     const deadline = Date.now() + 1_200
     localStorage.setItem(restTimerStorageKey(set.id), deadline.toString())
+    act(() => notifyWorkoutChanged())
     await waitFor(() => expect(status).toHaveTextContent('Rest finished for Plank'), { timeout: 5000 })
     expect(restAlerts.alertRestFinished).toHaveBeenCalledOnce()
     expect(restAlerts.alertRestFinished).toHaveBeenCalledWith(expect.objectContaining({ setId: set.id, endsAt: deadline, label: 'Plank' }), expect.any(Number))
@@ -226,6 +232,7 @@ describe('ActiveTimerBanner rest alerts', () => {
     renderBanner()
     await screen.findByRole('button', { name: /skip rest timer/i })
     await repository.completeWorkout(workout.id)
+    act(() => notifyWorkoutChanged())
     await waitFor(() => expect(screen.queryByLabelText(/active workout timers/i)).toBeNull(), { timeout: 4000 })
     expect(restAlerts.alertRestFinished).not.toHaveBeenCalled()
   }, 15_000)

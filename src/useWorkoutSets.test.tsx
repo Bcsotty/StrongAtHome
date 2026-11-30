@@ -300,8 +300,9 @@ describe('useWorkoutSets', () => {
   it('restores a running stopwatch from storage', async () => {
     const plank = await addEntry(PLANK)
     await repository.addPlannedSet(plank.id)
-    localStorage.setItem(stopwatchStorageKey(plank.id), '1700000000000')
-    const hook = await loaded(mount([plank], { now: 1_700_000_030_000 }), plank, 1)
+    const startedAt = Date.now() - 30_000
+    localStorage.setItem(stopwatchStorageKey(plank.id), String(startedAt))
+    const hook = await loaded(mount([plank], { now: startedAt + 30_000 }), plank, 1)
     expect(hook.result.current.hasRunningStopwatch).toBe(true)
     expect(hook.result.current.stopwatchFor(plank.id)).toEqual({ running: true, elapsedSeconds: 30 })
   })

@@ -8,7 +8,7 @@ const HOLD = 350
 let hovered: Element | null = null
 const elementAt: ElementAt = () => hovered
 
-function Harness({ onDrop, onOpen }: { onDrop: (templateId: string, dropKey: string) => void; onOpen: () => void }) {
+function Harness({ onDrop, onOpen, onElsewhere }: { onDrop: (templateId: string, dropKey: string) => void; onOpen: () => void; onElsewhere: () => void }) {
   const { drag, containerProps } = useTemplateDrag({ onDrop, elementAt })
   return (
     <div {...containerProps}>
@@ -19,6 +19,7 @@ function Harness({ onDrop, onOpen }: { onDrop: (templateId: string, dropKey: str
         </div>
       </section>
       <section data-drop-folder-id="f1" aria-label="Folder one"><p>Folder one body</p></section>
+      <button type="button" onClick={onElsewhere}>Elsewhere</button>
       <p data-testid="state">{drag ? `${drag.templateId}|${drag.originKey}|${drag.targetKey ?? 'none'}` : 'idle'}</p>
     </div>
   )
@@ -34,8 +35,9 @@ const over = (name: string) => { hovered = screen.getByLabelText(name) }
 function setup() {
   const onDrop = vi.fn()
   const onOpen = vi.fn()
-  render(<Harness onDrop={onDrop} onOpen={onOpen} />)
-  return { onDrop, onOpen }
+  const onElsewhere = vi.fn()
+  render(<Harness onDrop={onDrop} onOpen={onOpen} onElsewhere={onElsewhere} />)
+  return { onDrop, onOpen, onElsewhere }
 }
 
 beforeEach(() => { vi.useFakeTimers(); hovered = null })
@@ -172,6 +174,51 @@ describe('useTemplateDrag', () => {
     act(() => { vi.advanceTimersByTime(500) })
     fireEvent.click(screen.getByRole('button', { name: 'Push day' }))
     expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('never swallows a click on something other than the dragged card, even right after the drag', () => {
+    const { onOpen, onElsewhere } = setup()
+    press()
+    hold()
+    over('Folder one')
+    move(60, 310)
+    release()
+    fireEvent.click(screen.getByRole('button', { name: 'Elsewhere' }))
+    expect(onElsewhere).toHaveBeenCalledTimes(1)
+    // The elsewhere click did not use up the guard: the dragged card's own trailing click is still swallowed.
+    fireEvent.click(screen.getByRole('button', { name: 'Push day' }))
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('does not swallow anything while the finger is still down after Escape cancelled the drag', () => {
+    const { onElsewhere } = setup()
+    press()
+    hold()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: 'Elsewhere' }))
+    expect(onElsewhere).toHaveBeenCalledTimes(1)
+  })
+
+  it('expires 400 ms after release even if no click ever arrives', () => {
+    const { onOpen } = setup()
+    press()
+    hold()
+    release()
+    act(() => { vi.advanceTimersByTime(399) })
+    expect(fireEvent.click(screen.getByRole('button', { name: 'Push day' }))).toBe(false)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('removes its click guard when unmounted right after a drag', () => {
+    setup()
+    press()
+    hold()
+    release()
+    cleanup()
+    const stray = document.createElement('button')
+    document.body.append(stray)
+    expect(fireEvent.click(stray)).toBe(true)
+    stray.remove()
   })
 
   it('ignores presses that start on the card menu', () => {

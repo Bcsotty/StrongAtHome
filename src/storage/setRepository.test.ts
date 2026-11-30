@@ -35,12 +35,17 @@ async function addExercise(workoutId = workout.id, exerciseId = exercise.id) {
   return repository.addExerciseToWorkout({ workoutId, exerciseId, order: 0 })
 }
 
-async function saveSession(id: string, day: number, completionDay?: number) {
-  const date = (day: number) => new Date(Date.UTC(2026, 9, day)).toISOString()
-  await repository.saveWorkout({
-    ...workout, id, startedAt: date(day), completedAt: completionDay === undefined ? undefined : date(completionDay),
-  })
+const date = (day: number) => new Date(Date.UTC(2026, 9, day)).toISOString()
+
+async function saveSession(id: string, day: number) {
+  await repository.saveWorkout({ ...workout, id, startedAt: date(day) })
   return addExercise(id)
+}
+
+async function closeSession(id: string, day: number) {
+  const session = await repository.getWorkout(id)
+  if (!session) throw new Error('Test workout not found.')
+  await repository.saveWorkout({ ...session, completedAt: date(day) })
 }
 
 it('shares persisted sets between the standalone set repository and the workout facade', async () => {
@@ -55,11 +60,69 @@ it('shares persisted sets between the standalone set repository and the workout 
   expect((await sets.listSets(entry.id))[0].completedAt).toBeUndefined()
 })
 
+it('does not resurrect a set edited by a stale tab after another tab removes it', async () => {
+  await repository.saveExercise(exercise)
+  await repository.saveWorkout(workout)
+  const entry = await addExercise()
+  const set = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5 })
+  const otherTab = new WorkoutRepository(databaseName)
+  await otherTab.deleteSetAndRenumber(set.id)
+  const message = 'This set was removed. Reload the workout.'
+  await expect(repository.updateSet({ ...set, reps: 6 })).rejects.toThrow(message)
+  await expect(repository.setSetCompletion(set.id, true)).rejects.toThrow(message)
+  await expect(repository.deleteSetAndRenumber(set.id)).rejects.toThrow(message)
+  expect(await repository.listSets(entry.id)).toEqual([])
+})
+
+it('rejects new rows queued behind another tab finishing the workout', async () => {
+  await repository.saveExercise(exercise)
+  await repository.saveWorkout(workout)
+  const entry = await addExercise()
+  const draft = { workoutExerciseId: entry.id, order: 0, reps: 5 }
+  const set = await repository.saveSet(draft)
+  const finished = new WorkoutRepository(databaseName).finishWorkout(workout.id)
+  const logged = repository.saveSet({ ...draft, order: 1 })
+  const planned = repository.addPlannedSet(entry.id)
+  await Promise.all([
+    finished,
+    expect(logged).rejects.toThrow('This workout is already completed.'),
+    expect(planned).rejects.toThrow('This workout is already completed.'),
+  ])
+  expect(await repository.listSets(entry.id)).toEqual([set])
+})
+
+it('preserves completion when history edits omit it and still allows deletion and renumbering', async () => {
+  await repository.saveExercise(exercise)
+  await repository.saveWorkout(workout)
+  const entry = await addExercise()
+  const first = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5 })
+  const second = await repository.saveSet({ workoutExerciseId: entry.id, order: 1, reps: 5 })
+  const { completedAt, ...edit } = second
+  await repository.finishWorkout(workout.id)
+  await repository.updateSet({ ...edit, reps: 8 })
+  await expect(repository.setSetCompletion(second.id, false)).rejects.toThrow('This workout is already completed.')
+  expect(await repository.setSetCompletion(second.id, true, { reps: 9 })).toMatchObject({ completedAt, reps: 9 })
+  expect(await repository.deleteSetAndRenumber(first.id)).toMatchObject([{ id: second.id, order: 0, reps: 9, completedAt }])
+})
+
+it('leaves an already-planned historical sibling unchanged if deletion would renumber it', async () => {
+  await repository.saveExercise(exercise)
+  await repository.saveWorkout(workout)
+  const entry = await addExercise()
+  const logged = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 5 })
+  const planned = await repository.addPlannedSet(entry.id, { reps: 5 })
+  // Model older data that was completed without pruning planned rows.
+  await (await openWorkoutDatabase(databaseName)).put('workouts', { ...workout, completedAt: timestamp })
+  await expect(repository.deleteSetAndRenumber(logged.id)).rejects.toThrow('This workout is already completed.')
+  await expect(repository.updateSet({ ...planned, reps: 6 })).rejects.toThrow('This workout is already completed.')
+  expect(await repository.listSets(entry.id)).toEqual([logged, planned])
+})
+
 it('returns ordered, checked sets from the latest qualifying workout by completion time', async () => {
   await repository.saveExercise(exercise)
-  const earlier = await saveSession('earlier-completion', 3, 4)
-  const expected = await saveSession('latest-qualifying', 1, 5)
-  const plannedOnly = await saveSession('planned-only', 5, 6)
+  const earlier = await saveSession('earlier-completion', 3)
+  const expected = await saveSession('latest-qualifying', 1)
+  const plannedOnly = await saveSession('planned-only', 5)
   const active = await saveSession('active', 7)
   const log = (workoutExerciseId: string, order: number, reps: number) => repository.saveSet({ workoutExerciseId, order, reps })
   const fallback = await log(earlier.id, 0, 5)
@@ -70,6 +133,9 @@ it('returns ordered, checked sets from the latest qualifying workout by completi
     await repository.updateSet({ ...set, completedAt: undefined })
   }
   await log(active.id, 0, 10)
+  await closeSession(earlier.workoutId, 4)
+  await closeSession(expected.workoutId, 5)
+  await closeSession(plannedOnly.workoutId, 6)
 
   expect(await repository.listPreviousSets(exercise.id, { excludeWorkoutId: active.workoutId })).toEqual([first, last])
   expect(await repository.listPreviousSets(exercise.id, { excludeWorkoutId: expected.workoutId })).toEqual([fallback])
@@ -80,12 +146,15 @@ it('looks up each requested exercise in the batch using the same history rules',
   const other = { ...exercise, id: '__proto__', name: 'Row' }
   await repository.saveExercise(exercise)
   await repository.saveExercise(other)
-  const old = await saveSession('old', 1, 5)
-  const newer = await saveSession('newer', 2, 5)
+  const old = await saveSession('old', 1)
+  const newer = await saveSession('newer', 2)
   const otherEntry = await addExercise(old.workoutId, other.id)
   const entry = await repository.saveSet({ workoutExerciseId: newer.id, order: 0, reps: 9 })
   await repository.saveSet({ workoutExerciseId: old.id, order: 0, reps: 4 })
   const otherSet = await repository.saveSet({ workoutExerciseId: otherEntry.id, order: 0, reps: 6 })
+
+  await closeSession(old.workoutId, 5)
+  await closeSession(newer.workoutId, 5)
 
   expect(await repository.listPreviousSetsForExercises([exercise.id, other.id, 'missing', exercise.id])).toEqual({
     [exercise.id]: [entry], [other.id]: [otherSet], missing: [],
@@ -158,8 +227,9 @@ it('applies only measurement fields when toggling completion', async () => {
 
 it('refuses planned-row changes in a completed workout', async () => {
   await repository.saveExercise(exercise)
-  const entry = await saveSession('finished', 1, 2)
+  const entry = await saveSession('finished', 1)
   const logged = await repository.saveSet({ workoutExerciseId: entry.id, order: 0, reps: 8 })
+  await closeSession(entry.workoutId, 2)
 
   await expect(repository.addPlannedSet(entry.id)).rejects.toThrow(/workout.*completed/i)
   await expect(repository.setSetCompletion(logged.id, false)).rejects.toThrow(/workout.*completed/i)
@@ -170,9 +240,10 @@ it('seeds newly added exercises from checked history, with at least one planned 
   const other = { ...exercise, id: 'row', name: 'Row' }
   await repository.saveExercise(exercise)
   await repository.saveExercise(other)
-  const previous = await saveSession('previous', 1, 2)
+  const previous = await saveSession('previous', 1)
   await repository.saveSet({ workoutExerciseId: previous.id, order: 0, reps: 8, loadAdjustmentKg: 2, restSecondsAfter: 30 })
   await repository.saveSet({ workoutExerciseId: previous.id, order: 2, reps: 6, loadAdjustmentKg: -1 })
+  await closeSession(previous.workoutId, 2)
   await repository.saveDefaultRestSeconds(70)
   await repository.saveWorkout(workout)
 
@@ -194,8 +265,9 @@ it('seeds newly added exercises from checked history, with at least one planned 
 
 it('keeps previous compatible values when a catalog exercise changes measurement mode', async () => {
   await repository.saveExercise(exercise)
-  const previous = await saveSession('previous', 1, 2)
+  const previous = await saveSession('previous', 1)
   await repository.saveSet({ workoutExerciseId: previous.id, order: 0, reps: 8, loadAdjustmentKg: 2 })
+  await closeSession(previous.workoutId, 2)
   await repository.saveExercise({ ...exercise, measurementMode: 'time-load' })
   await repository.saveWorkout(workout)
   const seeded = await repository.addExerciseToWorkout({
@@ -211,8 +283,9 @@ it('seeds template-length rows with previous values first and template rest over
   await repository.saveExercise(exercise)
   await repository.saveExercise(timed)
   await repository.saveDefaultRestSeconds(75)
-  const previous = await saveSession('previous', 1, 2)
+  const previous = await saveSession('previous', 1)
   await repository.saveSet({ workoutExerciseId: previous.id, order: 0, reps: 8, restSecondsAfter: 99 })
+  await closeSession(previous.workoutId, 2)
   const template = await repository.createTemplate({ name: 'Session', exercises: [
     { exerciseId: exercise.id, defaultRestSeconds: 55, targetSets: [
       { reps: 10, loadAdjustmentKg: 10, restSecondsAfter: 0 }, { reps: 12, loadAdjustmentKg: 11 },

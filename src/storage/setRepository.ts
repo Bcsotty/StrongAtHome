@@ -63,13 +63,22 @@ export function buildSeededSets(
   })
 }
 
-async function requireActiveExercise<Stores extends HistoryStores>(tx: HistoryTransaction<Stores>, id: string): Promise<WorkoutExercise> {
+async function requireSet<Stores extends HistoryStores>(tx: HistoryTransaction<Stores>, id: string): Promise<SetEntry> {
+  const set = await tx.objectStore('sets').get(id)
+  if (!set) throw new Error('This set was removed. Reload the workout.')
+  return set
+}
+
+async function readSetParents<Stores extends HistoryStores>(tx: HistoryTransaction<Stores>, id: string) {
   const exercise = await tx.objectStore('workoutExercises').get(id)
   if (!exercise) throw new Error('Workout exercise not found.')
   const workout = await tx.objectStore('workouts').get(exercise.workoutId)
   if (!workout) throw new Error('Workout not found.')
+  return { exercise, workout }
+}
+
+function requireActiveWorkout(workout: Workout): void {
   if (workout.completedAt !== undefined) throw new Error('This workout is already completed.')
-  return exercise
 }
 
 export class SetRepository {
@@ -87,17 +96,21 @@ export class SetRepository {
     const tx = (await this.database()).transaction(historyStores, 'readwrite')
     const done = tx.done
     void done.catch(() => {})
-    const workoutExercise = await tx.objectStore('workoutExercises').get(entry.workoutExerciseId)
-    if (!workoutExercise) throw new Error('Workout exercise not found.')
+    const current = adding ? undefined : await requireSet(tx, entry.id)
+    const { exercise, workout } = await readSetParents(tx, current?.workoutExerciseId ?? entry.workoutExerciseId)
+    if (entry.workoutExerciseId !== exercise.id) throw new Error('A set cannot be moved to a different workout exercise.')
     const store = tx.objectStore('sets')
-    const workout = adding ? await tx.objectStore('workouts').get(workoutExercise.workoutId) : undefined
-    if (adding && workout?.completedAt === undefined) {
+    if (adding) {
+      requireActiveWorkout(workout)
       const [exerciseCount, workoutCount] = await Promise.all([
-        store.index('by-workout-exercise').count(workoutExercise.id), countWorkoutSets(tx, workoutExercise.workoutId),
+        store.index('by-workout-exercise').count(exercise.id), countWorkoutSets(tx, workout.id),
       ])
       assertWorkoutSetLimits(exerciseCount + 1, workoutCount + 1)
+    } else if (workout.completedAt !== undefined && entry.completedAt === undefined) {
+      entry = { ...entry, completedAt: current?.completedAt }
+      if (entry.completedAt === undefined) requireActiveWorkout(workout)
     }
-    assertValid(entry, (value) => validateSetEntry(value, workoutExercise.measurementModeSnapshot))
+    assertValid(entry, (value) => validateSetEntry(value, exercise.measurementModeSnapshot))
     await Promise.all([adding ? store.add(entry) : store.put(entry), done])
     return entry
   }
@@ -122,19 +135,20 @@ export class SetRepository {
 
   /** Deletes a set and renumbers its siblings to 0..n-1 atomically; returns the remaining sets in order. */
   async deleteSetAndRenumber(id: string): Promise<SetEntry[]> {
-    const tx = (await this.database()).transaction('sets', 'readwrite')
+    const tx = (await this.database()).transaction(historyStores, 'readwrite')
     const done = tx.done
     void done.catch(() => {})
     try {
-      const store = tx.store
-      const target = await store.get(id)
-      if (!target) throw new Error('Set not found. It may already have been deleted.')
-      await store.delete(id)
-      const siblings = (await store.index('by-workout-exercise').getAll(target.workoutExerciseId)).sort(compareOrder)
+      const store = tx.objectStore('sets')
+      const target = await requireSet(tx, id)
+      const { workout } = await readSetParents(tx, target.workoutExerciseId)
+      const siblings = (await store.index('by-workout-exercise').getAll(target.workoutExerciseId))
+        .filter((set) => set.id !== id).sort(compareOrder)
       const timestamp = nowIso()
       const renumbered = siblings.map((set, order) => renumberSet(set, order, timestamp))
-      await Promise.all(renumbered.filter((set, index) => set !== siblings[index]).map((set) => store.put(set)))
-      await done
+      if (renumbered.some((set) => set.completedAt === undefined)) requireActiveWorkout(workout)
+      const changed = renumbered.filter((set, index) => set !== siblings[index])
+      await Promise.all([store.delete(id), ...changed.map((set) => store.put(set)), done])
       return renumbered
     } catch (error) {
       try {
@@ -151,7 +165,8 @@ export class SetRepository {
     const tx = (await this.database()).transaction([...historyStores, 'preferences'], 'readwrite')
     const done = tx.done
     void done.catch(() => {})
-    const exercise = await requireActiveExercise(tx, workoutExerciseId)
+    const { exercise, workout } = await readSetParents(tx, workoutExerciseId)
+    requireActiveWorkout(workout)
     const store = tx.objectStore('sets')
     const [siblings, preferences, workoutCount] = await Promise.all([
       store.index('by-workout-exercise').getAll(workoutExerciseId),
@@ -170,11 +185,12 @@ export class SetRepository {
     const done = tx.done
     void done.catch(() => {})
     const store = tx.objectStore('sets')
-    const set = await store.get(setId)
-    if (!set) throw new Error('Set not found. It may already have been deleted.')
-    const exercise = await requireActiveExercise(tx, set.workoutExerciseId)
+    const set = await requireSet(tx, setId)
+    const { exercise, workout } = await readSetParents(tx, set.workoutExerciseId)
+    if (!completed) requireActiveWorkout(workout)
     const timestamp = nowIso()
-    const updated: SetEntry = { ...set, completedAt: completed ? timestamp : undefined, updatedAt: timestamp }
+    const completedAt = !completed ? undefined : workout.completedAt === undefined ? timestamp : set.completedAt ?? timestamp
+    const updated: SetEntry = { ...set, completedAt, updatedAt: timestamp }
     if (values) {
       if (Object.hasOwn(values, 'reps')) updated.reps = values.reps
       if (Object.hasOwn(values, 'durationSeconds')) updated.durationSeconds = values.durationSeconds

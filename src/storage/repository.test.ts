@@ -266,7 +266,7 @@ describe('WorkoutRepository', () => {
     await repository.saveSet({ workoutExerciseId: entry.id, order: 2, reps: 6 })
     const before = await repository.listSets(entry.id)
 
-    await expect(repository.deleteSetAndRenumber('missing-set')).rejects.toThrow(/set.*not found/i)
+    await expect(repository.deleteSetAndRenumber('missing-set')).rejects.toThrow('This set was removed. Reload the workout.')
 
     expect(await repository.listSets(entry.id)).toEqual(before)
   })
@@ -392,12 +392,13 @@ describe('WorkoutRepository', () => {
     const earlier = { ...workout, id: 'earlier', startedAt: '2026-10-26T12:00:15.000Z', completedAt: '2026-10-26T12:01:00.000Z' }
     await repository.saveWorkout(workout)
     await repository.saveWorkout(earlier)
-    await repository.saveWorkout(recent)
+    await repository.saveWorkout({ ...recent, completedAt: undefined })
     await repository.saveExercise(exercise)
     await repository.saveExercise({ ...exercise, id: 'squat', name: 'Squat' })
     await repository.addExerciseToWorkout({ workoutId: recent.id, exerciseId: 'squat', order: 0 })
     const pullUp = await repository.addExerciseToWorkout({ workoutId: recent.id, exerciseId: exercise.id, order: 1 })
     await repository.saveSet({ workoutExerciseId: pullUp.id, order: 0, reps: 8 })
+    await repository.saveWorkout(recent)
     await repository.saveExercise({ ...exercise, name: 'Renamed' })
 
     expect(await repository.listCompletedWorkoutSummaries()).toEqual([
@@ -430,10 +431,11 @@ describe('WorkoutRepository', () => {
     await repository.addExerciseToWorkout({ workoutId: workout.id, exerciseId: exercise.id, order: 0 })
     await repository.saveWorkout(older)
     const olderEntry = await repository.addExerciseToWorkout({ workoutId: older.id, exerciseId: exercise.id, order: 0 })
-    await repository.saveWorkout(newer)
+    await repository.saveWorkout({ ...newer, completedAt: undefined })
     const newerEntry = await repository.addExerciseToWorkout({ workoutId: newer.id, exerciseId: exercise.id, order: 0 })
     const second = await repository.saveSet({ workoutExerciseId: newerEntry.id, order: 1, reps: 6 })
     const first = await repository.saveSet({ workoutExerciseId: newerEntry.id, order: 0, reps: 8 })
+    await repository.saveWorkout(newer)
     await repository.saveExercise({ ...exercise, name: 'Renamed', archived: true, measurementMode: 'time' })
 
     expect(await repository.getExerciseHistory(exercise.id)).toEqual([

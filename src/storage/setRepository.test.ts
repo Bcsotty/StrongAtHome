@@ -48,6 +48,12 @@ async function closeSession(id: string, day: number) {
   await repository.saveWorkout({ ...session, completedAt: date(day) })
 }
 
+it('does not expose the retired recent-set lookup on either repository', () => {
+  const retiredMethod = 'getRecentSetForExercise'
+  expect(repository).not.toHaveProperty(retiredMethod)
+  expect(new SetRepository(databaseName)).not.toHaveProperty(retiredMethod)
+})
+
 it('shares persisted sets between the standalone set repository and the workout facade', async () => {
   await repository.saveExercise(exercise)
   await repository.saveWorkout(workout)

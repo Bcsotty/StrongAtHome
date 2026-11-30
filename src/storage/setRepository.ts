@@ -258,15 +258,4 @@ export class SetRepository {
     const [sets] = await Promise.all([readPreviousSets(tx, exerciseIds, options), tx.done])
     return sets
   }
-
-  async getRecentSetForExercise(exerciseId: string): Promise<SetEntry | undefined> {
-    const db = await this.database()
-    const workoutExercises = await db.getAllFromIndex('workoutExercises', 'by-exercise', exerciseId)
-    const completedEntries = await Promise.all(workoutExercises.map(async (entry) => {
-      const workout = await db.get('workouts', entry.workoutId)
-      if (!workout?.completedAt) return []
-      return (await this.listSets(entry.id)).filter((set) => set.completedAt !== undefined)
-    }))
-    return completedEntries.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
-  }
 }

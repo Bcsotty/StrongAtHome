@@ -623,10 +623,6 @@ export class WorkoutRepository {
     return this.sets.setSetCompletion(setId, completed, values)
   }
 
-  getRecentSetForExercise(exerciseId: string): Promise<SetEntry | undefined> {
-    return this.sets.getRecentSetForExercise(exerciseId)
-  }
-
   listPreviousSets(exerciseId: string, options?: PreviousSetOptions): Promise<SetEntry[]> {
     return this.sets.listPreviousSets(exerciseId, options)
   }

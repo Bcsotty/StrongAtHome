@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatClock } from './domain/clock'
-import { computeActiveRest } from './domain/restTimer'
 import type { ExercisePersonalBests, LoadUnit, SetEntry, Workout, WorkoutExercise } from './domain/types'
 import type { ExerciseSetCardProps, ExerciseSetCardRow } from './ExerciseSetCard'
 import { keepKeys, useLive, without, type ById } from './liveState'
 import { usesTime } from './measurement'
 import type { WorkoutRepository } from './storage/repository'
-import { clearStopwatch, readRestDeadline, readStopwatch, writeStopwatch } from './workoutTimerStorage'
+import { useActiveRest } from './useActiveRest'
+import { useSerialQueue } from './useSerialQueue'
+import { notifyWorkoutChanged } from './workoutEvents'
+import { clearRestDeadline, clearStopwatch, readStopwatch, writeStopwatch } from './workoutTimerStorage'
 import {
-  flipLoadSign, formatPrevious, mergeBests, newBestLabels, parseRowDraft, requiredMissing, toRowDraft, valuesOf,
+  flipLoadSign, formatPrevious, mergeBests, newBestLabels, parseRowDraft, requiredMissing, sameValues, toRowDraft, valuesOf,
   type RowDraft, type RowValues,
 } from './workoutSetRows'
 
@@ -39,12 +41,6 @@ export interface WorkoutSets {
 
 const messageOf = (reason: unknown, fallback: string) => reason instanceof Error && reason.message ? reason.message : fallback
 
-const sameValues = (a: SetEntry, b: SetEntry, mode: WorkoutExercise['measurementModeSnapshot']) => {
-  const x = valuesOf(a, mode)
-  const y = valuesOf(b, mode)
-  return x.reps === y.reps && x.durationSeconds === y.durationSeconds && x.loadAdjustmentKg === y.loadAdjustmentKg
-}
-
 /**
  * State and actions for the compact set rows of the active workout: stored sets, text drafts, row errors,
  * previous-session values, personal bests and stopwatches. Writes run one at a time (blur-commit and the
@@ -59,12 +55,13 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
   const [, bestsRef, updateBests] = useLive<ById<ExercisePersonalBests>>({})
   const [stopwatches, stopwatchesRef, updateStopwatches] = useLive<ById<number>>({})
   const [status, setStatus] = useState('')
-  const generation = useRef(0)
   const inflight = useRef(new Set<string>())
-  const queue = useRef<Promise<void>>(Promise.resolve())
   const unitRef = useRef(unit)
+  // Writes run one at a time; a new workout or unmount invalidates everything in flight (see useSerialQueue).
+  const { enqueue, invalidate, isStale: stale, generation } = useSerialQueue(
+    useCallback((reason: unknown) => setStatus(messageOf(reason, 'Something went wrong. Please try again.')), []),
+  )
 
-  const stale = (gen: number) => gen !== generation.current
   const seedDrafts = (list: SetEntry[]) => updateDrafts((c) => ({ ...c, ...Object.fromEntries(list.map((set) => [set.id, toRowDraft(set, unitRef.current)])) }))
   const setRowError = (setId: string, message?: string) => updateErrors((c) => message === undefined ? without(c, setId) : { ...c, [setId]: message })
   const findSet = (entryId: string, setId: string) => setsRef.current[entryId]?.find((set) => set.id === setId)
@@ -72,26 +69,13 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     updateSets((c) => ({ ...c, [entryId]: (c[entryId] ?? []).map((set) => set.id === saved.id ? saved : set) }))
   const restOf = (set: SetEntry, entry: WorkoutExercise) => set.restSecondsAfter ?? entry.defaultRestSeconds ?? defaultRestSeconds
 
-  const enqueue = useCallback((task: (gen: number) => Promise<unknown>) => {
-    const gen = generation.current
-    const run = queue.current.then(async () => {
-      if (gen !== generation.current) return
-      try { await task(gen) } catch (reason) {
-        if (gen === generation.current) setStatus(messageOf(reason, 'Something went wrong. Please try again.'))
-      }
-    })
-    queue.current = run
-    return run
-  }, [])
-
-  // A new workout (or unmount) invalidates everything in flight.
+  // A new workout invalidates everything in flight (unmount does too, inside useSerialQueue).
   useEffect(() => {
-    generation.current++
+    invalidate()
     inflight.current.clear()
     for (const update of [updateSets, updateDrafts, updateErrors, updatePrevious, updateBests, updateStopwatches]) update(() => ({}))
     setStatus('')
-    return () => { generation.current++ }
-  }, [workoutId, updateSets, updateDrafts, updateErrors, updatePrevious, updateBests, updateStopwatches])
+  }, [workoutId, invalidate, updateSets, updateDrafts, updateErrors, updatePrevious, updateBests, updateStopwatches])
 
   useEffect(() => {
     unitRef.current = unit
@@ -102,7 +86,7 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
   const entryKey = entries.map((entry) => `${entry.id}:${entry.exerciseId}`).join('|')
   useEffect(() => {
     if (!workoutId) return
-    const gen = generation.current
+    const gen = generation()
     const live = new Set(entries.map((entry) => entry.id))
     updateSets((c) => keepKeys(c, (id) => live.has(id)))
     updateStopwatches((c) => keepKeys(c, (id) => live.has(id)))
@@ -193,6 +177,9 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     replaceSet(entry.id, saved)
     seedDrafts([saved])
     setRowError(setId)
+    // Checking starts a rest and unchecking ends it: tell the timer bar now rather than at its next poll.
+    if (values === undefined) clearRestDeadline(setId)
+    notifyWorkoutChanged()
     if (values === undefined) return
     const labels = newBestLabels(saved, bestsRef.current[entry.exerciseId])
     updateBests((c) => ({ ...c, [entry.exerciseId]: mergeBests(c[entry.exerciseId], saved) }))
@@ -214,6 +201,7 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     if (stale(gen)) return
     updateSets((c) => ({ ...c, [entry.id]: [...(c[entry.id] ?? []), created] }))
     seedDrafts([created])
+    notifyWorkoutChanged()
   }
 
   async function deleteSet(entry: WorkoutExercise, setId: string, gen: number) {
@@ -224,6 +212,8 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     updateSets((c) => ({ ...c, [entry.id]: remaining }))
     updateDrafts((c) => without(c, setId))
     setRowError(setId)
+    clearRestDeadline(setId)
+    notifyWorkoutChanged()
     setStatus(`Set ${stored.order + 1} deleted`)
   }
 
@@ -231,7 +221,9 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     const stored = findSet(entry.id, setId)
     if (!stored) return
     const next = seconds ?? (restOf(stored, entry) > 0 ? 0 : entry.defaultRestSeconds ?? defaultRestSeconds)
-    await persist(entry, { ...stored, restSecondsAfter: next }, gen)
+    if (!await persist(entry, { ...stored, restSecondsAfter: next }, gen)) return
+    if (!(next > 0)) clearRestDeadline(setId)
+    notifyWorkoutChanged()
   }
 
   async function toggleLoadSign(entry: WorkoutExercise, setId: string, gen: number) {
@@ -271,11 +263,7 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     seedDrafts(list)
   }), [repository, enqueue])
 
-  const activeRest = (() => {
-    try {
-      return computeActiveRest({ entries, sets: Object.values(sets).flat(), now, storedDeadline: readRestDeadline })
-    } catch { return undefined }
-  })()
+  const activeRest = useActiveRest(sets, entries, entryKey, now)
 
   return {
     loading: Boolean(workout) && entries.some((entry) => !(entry.id in sets)),

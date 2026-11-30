@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import './workout.css'
 import { formatClock } from './domain/clock'
 import type { LoadUnit, MeasurementMode } from './domain/types'
@@ -6,6 +7,9 @@ import { usesLoad, usesReps, usesTime } from './measurement'
 import { RestRow } from './RestRow'
 import { columnStyle, SetRow, type SetRowView } from './SetRow'
 import { SwipeToDelete } from './SwipeToDelete'
+
+// TODO: import MAX_SETS_PER_WORKOUT_EXERCISE from './domain/validation' once the backend branch that adds it is merged.
+const MAX_SETS_PER_EXERCISE = 50
 
 export type ExerciseSetCardRow = SetRowView & { restSeconds: number; restRemainingSeconds?: number }
 
@@ -54,6 +58,8 @@ function ReadOnlyRow({ mode, unit, row, exerciseName }: { mode: MeasurementMode;
 /** One exercise as a compact card: header, column labels, a row (and optional rest) per set, and an add-set footer. */
 export function ExerciseSetCard(props: ExerciseSetCardProps) {
   const { exerciseName: name, mode, unit, index, count, rows, defaultRestSeconds, finished = false, stopwatch = { running: false, elapsedSeconds: 0 } } = props
+  const limitHintId = useId()
+  const atLimit = rows.length >= MAX_SETS_PER_EXERCISE
   return (
     <article className="set-card">
       <header className="set-card-header">
@@ -110,7 +116,10 @@ export function ExerciseSetCard(props: ExerciseSetCardProps) {
         </button>
       )}
       {!finished && (
-        <button type="button" className="set-add" aria-label={`Add set to ${name}`} onClick={props.onAddSet}>+ Add Set ({formatClock(defaultRestSeconds)})</button>
+        <>
+          <button type="button" className="set-add" aria-label={`Add set to ${name}`} disabled={atLimit} aria-describedby={atLimit ? limitHintId : undefined} onClick={props.onAddSet}>+ Add Set ({formatClock(defaultRestSeconds)})</button>
+          {atLimit && <p className="set-limit-hint" id={limitHintId}>Limit of {MAX_SETS_PER_EXERCISE} sets.</p>}
+        </>
       )}
     </article>
   )

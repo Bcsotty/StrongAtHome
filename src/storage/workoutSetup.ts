@@ -1,9 +1,10 @@
 import { createId, nowIso } from '../domain/ids'
 import type { Workout, WorkoutExercise } from '../domain/types'
-import { assertValid, validateWorkout, validateWorkoutExercise } from '../domain/validation'
+import { assertValid, MAX_SETS_PER_WORKOUT, validateWorkout, validateWorkoutExercise } from '../domain/validation'
 import type { openWorkoutDatabase } from './database'
 import { buildSeededSets } from './setRepository'
 import { readPreviousSets } from './workoutHistory'
+import { countWorkoutSets } from './workoutSetLimits'
 
 type Database = Awaited<ReturnType<typeof openWorkoutDatabase>>
 
@@ -58,12 +59,17 @@ export async function addExerciseToWorkout(db: Database, input: AddExerciseToWor
     return entry
   }
 
+  const remaining = MAX_SETS_PER_WORKOUT - await countWorkoutSets(tx, workout.id, existing.map(({ id }) => id))
+  const sets = tx.objectStore('sets')
+  if (remaining <= 0) {
+    await Promise.all([entries.add(entry), done])
+    return entry
+  }
   const [previous, preferences] = await Promise.all([
     readPreviousSets(tx, [entry.exerciseId], { excludeWorkoutId: workout.id }),
     tx.objectStore('preferences').get('app'),
   ])
-  const planned = buildSeededSets(entry, previous[entry.exerciseId], preferences?.defaultRestSeconds, nowIso())
-  const sets = tx.objectStore('sets')
+  const planned = buildSeededSets(entry, previous[entry.exerciseId], preferences?.defaultRestSeconds, nowIso(), remaining)
   await Promise.all([entries.add(entry), ...planned.map((set) => sets.add(set)), done])
   return entry
 }
@@ -119,9 +125,12 @@ export async function startWorkoutFromTemplate(
   }
 
   const previous = await readPreviousSets(tx, workoutExercises.map((entry) => entry.exerciseId), { excludeWorkoutId: workout.id })
-  const planned = workoutExercises.flatMap((entry) => buildSeededSets(
-    entry, previous[entry.exerciseId], preferences?.defaultRestSeconds, timestamp, entry.targetSets,
-  ))
+  let remaining = MAX_SETS_PER_WORKOUT
+  const planned = workoutExercises.flatMap((entry) => {
+    const rows = buildSeededSets(entry, previous[entry.exerciseId], preferences?.defaultRestSeconds, timestamp, remaining, entry.targetSets)
+    remaining -= rows.length
+    return rows
+  })
   const sets = tx.objectStore('sets')
   await Promise.all([
     tx.objectStore('workouts').add(workout),

@@ -46,15 +46,15 @@ async function seedWorkout(input: {
   completedAt?: string
   exercises: SeedExercise[]
 }) {
-  await repository.saveWorkout({
+  const workout = {
     id: input.id,
     name: input.name,
     notes: input.notes,
     startedAt: input.startedAt,
-    completedAt: input.completedAt,
     createdAt: input.startedAt,
-    updatedAt: input.completedAt ?? input.startedAt,
-  })
+    updatedAt: input.startedAt,
+  }
+  await repository.saveWorkout(workout)
   const created: { entryId: string; setIds: string[] }[] = []
   for (const [order, exercise] of input.exercises.entries()) {
     const now = '2025-01-01T00:00:00.000Z'
@@ -67,6 +67,9 @@ async function seedWorkout(input: {
       setIds.push((await repository.saveSet({ ...set, workoutExerciseId: entry.id, order: index })).id)
     }
     created.push({ entryId: entry.id, setIds })
+  }
+  if (input.completedAt !== undefined) {
+    await repository.saveWorkout({ ...workout, completedAt: input.completedAt, updatedAt: input.completedAt })
   }
   return created
 }

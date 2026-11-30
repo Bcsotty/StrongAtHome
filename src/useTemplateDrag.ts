@@ -96,32 +96,45 @@ export function useTemplateDrag({ onDrop, elementAt = elementFromDocument, longP
 
   /**
    * Browsers fire a click on release after a long press. Swallow it so a drag (or a cancelled lift) never opens
-   * the preview. The guard outlives the session because Escape can end it before the finger lifts; it is removed
-   * shortly after the pointer is released or cancelled.
+   * the preview. The guard is scoped to the dragged template's card (matched by id, because a drop re-renders the card in
+   * its new folder) or to the same pointer, so a click on anything else passes through untouched. It outlives the session because Escape can end it before the finger lifts; it expires
+   * CLICK_GUARD_MS after the pointer is released or cancelled, is used up by the click it swallows, is dropped by
+   * any other press, and is always removed on unmount.
    */
-  function guardTrailingClick(pointerId: number) {
+  function guardTrailingClick(templateId: string, pointerId: number) {
     removeClickGuard.current?.()
     let timer = 0
-    const swallow = (event: Event) => { event.preventDefault(); event.stopPropagation() }
-    const remove = () => {
+    const sameGesture = (event: Event) => (event as globalThis.PointerEvent).pointerId === pointerId
+    const swallow = (event: Event) => {
+      const onDraggedCard = event.target instanceof Element && event.target.closest<HTMLElement>('[data-template-id]')?.dataset.templateId === templateId
+      if (!onDraggedCard && !sameGesture(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      remove()
+    }
+    const release = (event: Event) => {
+      if (!sameGesture(event)) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(remove, CLICK_GUARD_MS)
+    }
+    const otherPress = (event: Event) => { if (!sameGesture(event)) remove() }
+    function remove() {
       window.clearTimeout(timer)
       window.removeEventListener('click', swallow, true)
       document.removeEventListener('pointerup', release, true)
       document.removeEventListener('pointercancel', release, true)
+      document.removeEventListener('pointerdown', otherPress, true)
       if (removeClickGuard.current === remove) removeClickGuard.current = undefined
     }
-    const release = (event: globalThis.PointerEvent) => {
-      if (event.pointerId === pointerId) timer = window.setTimeout(remove, CLICK_GUARD_MS)
-    }
-    window.addEventListener('click', swallow, { capture: true, once: true })
+    window.addEventListener('click', swallow, true)
     document.addEventListener('pointerup', release, true)
     document.addEventListener('pointercancel', release, true)
+    document.addEventListener('pointerdown', otherPress, true)
     removeClickGuard.current = remove
   }
-
   function lift(s: Session) {
     s.phase = 'active'
-    guardTrailingClick(s.pointerId)
+    guardTrailingClick(s.templateId, s.pointerId)
     document.documentElement.classList.add(DRAGGING_CLASS)
     try { s.card.setPointerCapture?.(s.pointerId) } catch { /* the pointer may already be gone */ }
     const tick = () => {

@@ -3,6 +3,14 @@ import type { AppPreferences, Exercise, SetEntry, TemplateFolder, Workout, Worko
 
 export const DATABASE_NAME = 'strong-at-home'
 export const DATABASE_VERSION = 5
+const BLOCKED_GRACE_MS = 3_000
+
+export class DatabaseBlockedError extends Error {
+  constructor() {
+    super('Strong at Home is open in another tab. Close other tabs or reload to finish updating.')
+    this.name = 'DatabaseBlockedError'
+  }
+}
 
 interface StrongAtHomeDatabase extends DBSchema {
   exercises: {
@@ -47,8 +55,33 @@ export function openWorkoutDatabase(name = DATABASE_NAME): Promise<IDBPDatabase<
   const existing = openDatabases.get(name)
   if (existing) return existing
 
-  const opening = openDB<StrongAtHomeDatabase>(name, DATABASE_VERSION, {
+  let blockedTimer: ReturnType<typeof setTimeout> | undefined
+  let timedOut = false
+  const stopGracePeriod = () => {
+    clearTimeout(blockedTimer)
+    blockedTimer = undefined
+  }
+  const evict = () => {
+    if (openDatabases.get(name) === opening) openDatabases.delete(name)
+  }
+  let rejectBlocked: ((error: DatabaseBlockedError) => void) | undefined
+  const blockedOpen = new Promise<never>((_resolve, reject) => { rejectBlocked = reject })
+
+  const nativeOpen = openDB<StrongAtHomeDatabase>(name, DATABASE_VERSION, {
+    blocked() {
+      if (blockedTimer !== undefined) return
+      blockedTimer = setTimeout(() => {
+        timedOut = true
+        rejectBlocked?.(new DatabaseBlockedError())
+      }, BLOCKED_GRACE_MS)
+    },
+    blocking(_current, _next, event) {
+      // This is the native versionchange event on the connection that must close.
+      if (event.target instanceof IDBDatabase) event.target.close()
+      evict()
+    },
     upgrade(db, oldVersion, _newVersion, tx) {
+      stopGracePeriod()
       // Add new stores/indexes in a new `oldVersion < N` block for each schema migration.
       if (oldVersion < 1) {
         const exercises = db.createObjectStore('exercises', { keyPath: 'id' })
@@ -97,8 +130,13 @@ export function openWorkoutDatabase(name = DATABASE_NAME): Promise<IDBPDatabase<
       }
     },
   })
+  const opening = Promise.race([nativeOpen.then((db) => {
+    // IndexedDB cannot cancel a queued open. Do not keep a connection delivered after rejection.
+    if (timedOut) db.close()
+    return db
+  }).finally(stopGracePeriod), blockedOpen])
   openDatabases.set(name, opening)
-  opening.catch(() => openDatabases.delete(name))
+  void opening.catch(evict)
   return opening
 }
 

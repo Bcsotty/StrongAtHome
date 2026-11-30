@@ -57,6 +57,29 @@ describe('ExerciseSetCard', () => {
     expect(onAddSet).toHaveBeenCalledTimes(1)
   })
 
+  it('disables adding at 50 sets and explains why, and re-enables below the limit', () => {
+    const fifty = Array.from({ length: 50 }, (_, index) => ({ id: `r${index}`, number: index + 1, reps: '5', durationSeconds: '', load: '', completed: false, hasRest: false, restSeconds: 90 }))
+    const { onAddSet } = setup({ rows: fifty })
+    const add = screen.getByRole('button', { name: 'Add set to Bench Press' })
+    expect(add).toBeDisabled()
+    const hint = screen.getByText('Limit of 50 sets.')
+    expect(add).toHaveAttribute('aria-describedby', hint.id)
+    expect(hint.id).not.toBe('')
+    fireEvent.click(add)
+    expect(onAddSet).not.toHaveBeenCalled()
+
+    cleanup()
+    setup({ rows: fifty.slice(0, 49) })
+    expect(screen.getByRole('button', { name: 'Add set to Bench Press' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add set to Bench Press' })).not.toHaveAttribute('aria-describedby')
+    expect(screen.queryByText('Limit of 50 sets.')).toBeNull()
+  })
+
+  it('does not offer to add sets, or show the limit, on a finished workout', () => {
+    const fifty = Array.from({ length: 50 }, (_, index) => ({ id: `r${index}`, number: index + 1, reps: '5', durationSeconds: '', load: '', completed: true, hasRest: false, restSeconds: 90 }))
+    setup({ rows: fifty, finished: true })
+    expect(screen.queryByText('Limit of 50 sets.')).toBeNull()
+  })
   it('shows a rest row only after sets that have one, and wires its edits by row id', () => {
     const { onRestChange } = setup()
 

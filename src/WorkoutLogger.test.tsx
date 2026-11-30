@@ -55,7 +55,6 @@ describe('WorkoutLogger adding exercises', () => {
     expect(screen.getByText('+40 kg × 8')).toBeInTheDocument()
     expect(screen.getByText('+42.5 kg × 6')).toBeInTheDocument()
     expect(checkbox(1, 'Barbell bench press')).toHaveAttribute('aria-pressed', 'false')
-    // The status is set a render after the rows appear, so wait for it rather than reading it synchronously.
     await waitFor(() => expect(statusText()).toContain('Exercise added.'))
     expect(await kit.repository.listSets((await activeEntries())[0].id)).toHaveLength(2)
   })
@@ -108,7 +107,6 @@ describe('WorkoutLogger sets', () => {
     fireEvent.change(screen.getByLabelText(rowControl('Reps', 1, 'Barbell bench press')), { target: { value: '9' } })
     fireEvent.click(checkbox(1, 'Barbell bench press'))
 
-    // The status message reaches the DOM one commit after aria-pressed flips (WorkoutLogger copies it in an effect), so wait for both.
     await waitFor(() => {
       expect(checkbox(1, 'Barbell bench press')).toHaveAttribute('aria-pressed', 'true')
       expect(statusText()).toContain('Logged best: Most reps.')
@@ -131,6 +129,50 @@ describe('WorkoutLogger sets', () => {
     await addViaPicker(BENCH)
     fireEvent.click(screen.getByRole('button', { name: 'Add set to Barbell bench press' }))
     expect(await screen.findByLabelText(rowControl('Reps', 2, 'Barbell bench press'))).toBeInTheDocument()
+  })
+})
+
+describe('WorkoutLogger status announcements', () => {
+  it('announces a repeated status again instead of ignoring the identical text', async () => {
+    await finishedHistory([{ reps: 8, kg: 40 }, { reps: 7, kg: 40 }, { reps: 6, kg: 40 }, { reps: 5, kg: 40 }])
+    await openWorkout()
+    await addViaPicker(BENCH)
+    await waitFor(() => expect(statusText()).toContain('Exercise added.'))
+
+    // A live region only announces DOM changes, so identical text that causes no mutation is never re-announced.
+    // Record every mutation that leaves the region showing this message.
+    const region = screen.getAllByRole('status').find((node) => node.textContent?.includes('Exercise added.'))!
+    const announced: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        const written = record.type === 'characterData' ? [record.target] : [...record.addedNodes]
+        if (written.some((node) => node.textContent === 'Set 2 deleted')) announced.push('Set 2 deleted')
+      }
+    })
+    observer.observe(region, { childList: true, characterData: true, subtree: true })
+    try {
+      openMenu('Set 2 options for Barbell bench press', 'Delete set')
+      await waitFor(() => expect(screen.queryByLabelText(rowControl('Reps', 4, 'Barbell bench press'))).toBeNull())
+      await waitFor(() => expect(announced).toHaveLength(1))
+
+      openMenu('Set 2 options for Barbell bench press', 'Delete set')
+      await waitFor(() => expect(screen.queryByLabelText(rowControl('Reps', 3, 'Barbell bench press'))).toBeNull())
+      await waitFor(() => expect(announced).toHaveLength(2))
+    } finally {
+      observer.disconnect()
+    }
+    expect(statusText()).toContain('Set 2 deleted')
+  })
+
+  it('shows a status in the same commit as the change that caused it', async () => {
+    await finishedHistory([{ reps: 8, kg: 40 }])
+    await openWorkout()
+    await addViaPicker(BENCH)
+    fireEvent.change(screen.getByLabelText(rowControl('Reps', 1, 'Barbell bench press')), { target: { value: '9' } })
+    fireEvent.click(checkbox(1, 'Barbell bench press'))
+
+    await waitFor(() => expect(checkbox(1, 'Barbell bench press')).toHaveAttribute('aria-pressed', 'true'))
+    expect(statusText()).toContain('Logged best: Most reps.')
   })
 })
 

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { formatClock } from './domain/clock'
 import type { ExercisePersonalBests, LoadUnit, SetEntry, Workout, WorkoutExercise } from './domain/types'
 import type { ExerciseSetCardProps, ExerciseSetCardRow } from './ExerciseSetCard'
 import { keepKeys, useLive, without, type ById } from './liveState'
 import { usesTime } from './measurement'
 import type { WorkoutRepository } from './storage/repository'
+import { useStatusMessage, type StatusEvent } from './statusMessage'
 import { useActiveRest } from './useActiveRest'
 import { useSerialQueue } from './useSerialQueue'
 import { notifyWorkoutChanged } from './workoutEvents'
@@ -30,8 +31,8 @@ export type SetCardHandlers = Pick<ExerciseSetCardProps,
 
 export interface WorkoutSets {
   loading: boolean
-  /** The last polite status message ("Set 2 deleted", "Logged best: Most reps.", errors). */
-  status: string
+  /** The last polite status event ("Set 2 deleted", "Logged best: Most reps.", errors); a repeat of the same text has a new id. */
+  status: StatusEvent | undefined
   rowsFor(entryId: string): ExerciseSetCardRow[]
   stopwatchFor(entryId: string): { running: boolean; elapsedSeconds: number }
   hasRunningStopwatch: boolean
@@ -54,12 +55,12 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
   const [previous, previousRef, updatePrevious] = useLive<ById<SetEntry[]>>({})
   const [, bestsRef, updateBests] = useLive<ById<ExercisePersonalBests>>({})
   const [stopwatches, stopwatchesRef, updateStopwatches] = useLive<ById<number>>({})
-  const [status, setStatus] = useState('')
+  const { status, announce, clear: clearStatus } = useStatusMessage()
   const inflight = useRef(new Set<string>())
   const unitRef = useRef(unit)
   // Writes run one at a time; a new workout or unmount invalidates everything in flight (see useSerialQueue).
   const { enqueue, invalidate, isStale: stale, generation } = useSerialQueue(
-    useCallback((reason: unknown) => setStatus(messageOf(reason, 'Something went wrong. Please try again.')), []),
+    useCallback((reason: unknown) => announce(messageOf(reason, 'Something went wrong. Please try again.')), [announce]),
   )
 
   const seedDrafts = (list: SetEntry[]) => updateDrafts((c) => ({ ...c, ...Object.fromEntries(list.map((set) => [set.id, toRowDraft(set, unitRef.current)])) }))
@@ -74,8 +75,8 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     invalidate()
     inflight.current.clear()
     for (const update of [updateSets, updateDrafts, updateErrors, updatePrevious, updateBests, updateStopwatches]) update(() => ({}))
-    setStatus('')
-  }, [workoutId, invalidate, updateSets, updateDrafts, updateErrors, updatePrevious, updateBests, updateStopwatches])
+    clearStatus()
+  }, [workoutId, invalidate, clearStatus, updateSets, updateDrafts, updateErrors, updatePrevious, updateBests, updateStopwatches])
 
   useEffect(() => {
     unitRef.current = unit
@@ -120,7 +121,7 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
       } catch (reason) {
         if (stale(gen)) return
         updateSets((c) => ({ ...c, ...Object.fromEntries(missing.map((entry) => [entry.id, c[entry.id] ?? []])) }))
-        setStatus(messageOf(reason, 'Could not load your sets. Please try again.'))
+        announce(messageOf(reason, 'Could not load your sets. Please try again.'))
       } finally {
         if (!stale(gen)) for (const entry of missing) inflight.current.delete(entry.id)
       }
@@ -183,7 +184,7 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     if (values === undefined) return
     const labels = newBestLabels(saved, bestsRef.current[entry.exerciseId])
     updateBests((c) => ({ ...c, [entry.exerciseId]: mergeBests(c[entry.exerciseId], saved) }))
-    setStatus(labels.length ? `Logged best: ${labels.join(', ')}.` : `Set ${saved.order + 1} complete`)
+    announce(labels.length ? `Logged best: ${labels.join(', ')}.` : `Set ${saved.order + 1} complete`)
   }
 
   async function addSet(entry: WorkoutExercise, gen: number) {
@@ -214,7 +215,7 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     setRowError(setId)
     clearRestDeadline(setId)
     notifyWorkoutChanged()
-    setStatus(`Set ${stored.order + 1} deleted`)
+    announce(`Set ${stored.order + 1} deleted`)
   }
 
   async function setRest(entry: WorkoutExercise, setId: string, gen: number, seconds?: number) {
@@ -247,7 +248,7 @@ export function useWorkoutSets({ repository, workout, entries, unit, defaultRest
     updateStopwatches((c) => without(c, entry.id))
     clearStopwatch(entry.id)
     const target = (setsRef.current[entry.id] ?? []).find((set) => set.completedAt === undefined)
-    if (!target) { setStatus(`Stopwatch stopped at ${formatClock(elapsed)}. Add a set to record it.`); return }
+    if (!target) { announce(`Stopwatch stopped at ${formatClock(elapsed)}. Add a set to record it.`); return }
     updateDrafts((c) => ({ ...c, [target.id]: { ...(c[target.id] ?? toRowDraft(target, unitRef.current)), durationSeconds: formatClock(elapsed) } }))
     void enqueue((gen) => commit(entry, target.id, gen))
   }

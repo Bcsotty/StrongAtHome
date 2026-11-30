@@ -26,8 +26,11 @@ test('confirming discards incomplete sets and removes exercises with no complete
   await openFirstHistoryWorkout(page)
   // Positive control first, so the absence checks below cannot pass on an empty or unrendered page.
   await expect(page.getByRole('heading', { name: benchPress, exact: true })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Set 1 of Barbell bench press', exact: true })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Set 2 of Barbell bench press', exact: true })).toHaveCount(0)
+  // The finished view lists only completed sets as text: set 1 (8 reps at +20 kg) is kept, and the unchecked set 2 is not.
+  const exerciseSection = page.locator('body')
+  await expect(exerciseSection.getByText('8 reps', { exact: true })).toBeVisible()
+  await expect(exerciseSection.getByText('6 reps', { exact: true })).toHaveCount(0)
+  // Plank had no completed set, so it is removed entirely.
   await expect(page.getByRole('heading', { name: plank, exact: true })).toHaveCount(0)
 })
 

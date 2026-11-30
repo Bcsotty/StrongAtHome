@@ -221,9 +221,8 @@ test.describe('compact set logging', () => {
 })
 
 test.describe('compact layout at 375px', () => {
-  test.beforeEach(async ({}, testInfo) => {
-    test.skip(!isIphone(testInfo), 'layout audit runs on the iPhone (375px) project only')
-  })
+  // The iPhone project emulates a mobile device (isMobile); the desktop project does not. Skip the audit off mobile.
+  test.skip(({ isMobile }) => !isMobile, 'layout audit runs on the iPhone (375px) project only')
 
   for (const theme of ['light', 'dark'] as const) {
     test(`no horizontal overflow, and every visible control is at least 44px (${theme})`, async ({ page }) => {

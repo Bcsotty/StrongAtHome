@@ -32,6 +32,7 @@ import { autoWorkoutName } from '../domain/workoutNames'
 import { normalizeBackup } from './backup'
 import { validateImportedTemplates, validateImportedWorkoutRows, validateMergedRecordCounts } from './backupImportValidation'
 import { openWorkoutDatabase } from './database'
+import { deleteAllData } from './resetData'
 import { SetRepository, type FinishWorkoutResult, type SetCompletionValues, type SetCounts } from './setRepository'
 import { TemplateRepository } from './templateRepository'
 import { compareOrder, historyStores, newestCompletionFirst, type PreviousSetOptions } from './workoutHistory'
@@ -161,6 +162,11 @@ export class WorkoutRepository {
     })
     await tx.done
     return inserted
+  }
+
+  /** Permanently deletes every record and the app's localStorage keys on this device. */
+  async deleteAllData(): Promise<void> {
+    await deleteAllData(await this.database())
   }
 
   async deleteExercise(id: string): Promise<void> {

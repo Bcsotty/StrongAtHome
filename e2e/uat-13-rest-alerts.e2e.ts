@@ -67,6 +67,17 @@ async function installAlertStubs(page: Page): Promise<void> {
   })
 }
 
+/**
+ * Seeds the rest-alert preferences (contract localStorage keys) before the app loads. Used instead of clicking Settings
+ * under a paused clock: the Settings checkboxes stay disabled until IndexedDB preferences load, which a paused clock stalls.
+ */
+async function seedRestSettings(page: Page, settings: { sound: boolean; notifications: boolean }): Promise<void> {
+  await page.addInitScript((value) => {
+    localStorage.setItem('strong-at-home-rest-sound', String(value.sound))
+    localStorage.setItem('strong-at-home-rest-notifications', String(value.notifications))
+  }, settings)
+}
+
 async function alerts(page: Page): Promise<AlertRecord> {
   return page.evaluate(() => (window as unknown as { __alerts: AlertRecord }).__alerts)
 }
@@ -97,10 +108,10 @@ async function startRestingWorkout(page: Page): Promise<void> {
 test.describe('rest alerts', () => {
   test.beforeEach(async ({ page }) => {
     await installAlertStubs(page)
-    await pinClock(page, start)
   })
 
   test('the chime plays once when a rest reaches 0 while the app is visible', async ({ page }) => {
+    await pinClock(page, start)
     await startRestingWorkout(page)
     // A key press unlocks the audio context (first pointerdown/keydown), without touching any control.
     await page.keyboard.press('Shift')
@@ -116,6 +127,7 @@ test.describe('rest alerts', () => {
   })
 
   test('Skip ends the rest with no chime and no "Rest finished" announcement', async ({ page }) => {
+    await pinClock(page, start)
     await startRestingWorkout(page)
     await page.keyboard.press('Shift')
     const before = (await alerts(page)).oscillators
@@ -131,11 +143,8 @@ test.describe('rest alerts', () => {
   })
 
   test('a hidden app with notifications enabled shows one "Rest finished — <exercise>" notification', async ({ page }) => {
-    await page.goto('/')
-    await openNav(page, 'Settings')
-    await page.getByRole('checkbox', { name: 'Rest timer notifications', exact: true }).check()
-    await expect(page.getByRole('checkbox', { name: 'Rest timer notifications', exact: true })).toBeChecked()
-
+    await seedRestSettings(page, { sound: true, notifications: true })
+    await pinClock(page, start)
     await startRestingWorkout(page)
     await hideApp(page)
     await page.clock.runFor(180_000)
@@ -148,6 +157,7 @@ test.describe('rest alerts', () => {
   })
 
   test('notifications are off by default, so a hidden app shows none', async ({ page }) => {
+    await pinClock(page, start)
     await startRestingWorkout(page)
     await hideApp(page)
     await page.clock.runFor(180_000)
@@ -163,14 +173,20 @@ test.describe('rest alerts', () => {
 
     const sound = page.getByRole('checkbox', { name: 'Rest timer sound', exact: true })
     const notifications = page.getByRole('checkbox', { name: 'Rest timer notifications', exact: true })
+    // The controls stay disabled until saved preferences load from IndexedDB, so wait for them before reading state.
+    await expect(sound).toBeEnabled()
+    await expect(notifications).toBeEnabled()
     await expect(sound).toBeChecked()
     await expect(notifications).not.toBeChecked()
     await expect(page.getByRole('button', { name: 'Test sound', exact: true })).toBeVisible()
 
     await sound.uncheck()
+    await expect(sound).not.toBeChecked()
     await notifications.check()
+    await expect(notifications).toBeChecked()
     await page.reload()
     await openNav(page, 'Settings')
+    await expect(page.getByRole('checkbox', { name: 'Rest timer sound', exact: true })).toBeEnabled()
     await expect(page.getByRole('checkbox', { name: 'Rest timer sound', exact: true })).not.toBeChecked()
     await expect(page.getByRole('checkbox', { name: 'Rest timer notifications', exact: true })).toBeChecked()
 
@@ -182,10 +198,8 @@ test.describe('rest alerts', () => {
   })
 
   test('with sound turned off in Settings, the chime does not play at 0', async ({ page }) => {
-    await page.goto('/')
-    await openNav(page, 'Settings')
-    await page.getByRole('checkbox', { name: 'Rest timer sound', exact: true }).uncheck()
-
+    await seedRestSettings(page, { sound: false, notifications: false })
+    await pinClock(page, start)
     await startRestingWorkout(page)
     await page.keyboard.press('Shift')
     const before = (await alerts(page)).oscillators

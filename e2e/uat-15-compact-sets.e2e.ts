@@ -214,7 +214,7 @@ test.describe('compact set logging', () => {
 })
 
 test.describe('compact layout at 375px', () => {
-  test.beforeEach(async (_fixtures, testInfo) => {
+  test.beforeEach(async ({}, testInfo) => {
     test.skip(!isIphone(testInfo), 'layout audit runs on the iPhone (375px) project only')
   })
 

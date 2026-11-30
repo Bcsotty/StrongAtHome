@@ -1,3 +1,4 @@
+import { MAX_FUTURE_SKEW_MS } from './timers'
 import type { SetEntry, WorkoutExercise } from './types'
 
 export interface ActiveRest {
@@ -30,7 +31,8 @@ export function computeActiveRest({ entries, sets, now, storedDeadline }: Comput
   for (const set of sets) {
     if (set.completedAt === undefined) continue
     const completedAt = Date.parse(set.completedAt)
-    if (!Number.isFinite(completedAt)) continue
+    // A completion from the future (corrupt data or a wild clock) must not start, or hide, a rest.
+    if (!Number.isFinite(completedAt) || completedAt > now + MAX_FUTURE_SKEW_MS) continue
     const entry = entriesById.get(set.workoutExerciseId)
     if (!entry) continue
     if (!latest || completedAt > latest.completedAt) latest = { set, entry, completedAt }

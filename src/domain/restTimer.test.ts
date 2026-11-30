@@ -72,6 +72,15 @@ describe('computeActiveRest', () => {
     expect(rest?.setId).toBe('ok')
   })
 
+  it('ignores a set completed more than 60 s in the future, but tolerates small clock skew', () => {
+    const base = { entries: [entry('a', 60)], now: T0, storedDeadline: noOverride }
+    expect(computeActiveRest({ ...base, sets: [set('future', 'a', { completedAt: iso(61) })] })).toBeUndefined()
+    expect(computeActiveRest({ ...base, sets: [set('skewed', 'a', { completedAt: iso(60) })] })?.setId).toBe('skewed')
+    // A far-future set must not hide the genuine latest completion.
+    const rest = computeActiveRest({ ...base, sets: [set('future', 'a', { completedAt: iso(86_400) }), set('real', 'a', { completedAt: iso(-10) })] })
+    expect(rest?.setId).toBe('real')
+  })
+
   it('indexes the entries by id instead of scanning them for every set', () => {
     const entries = Array.from({ length: 50 }, (_, index) => entry(`e${index}`, 60))
     const scan = vi.spyOn(entries, 'find')

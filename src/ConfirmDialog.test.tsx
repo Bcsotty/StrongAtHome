@@ -125,3 +125,70 @@ describe('useConfirm dialog', () => {
     expect(document.body.style.position).toBe('')
   })
 })
+
+describe('useConfirm focus return after an async gap', () => {
+  // Mirrors the finish flow: the trigger disables itself while busy, awaits some work, then asks to confirm.
+  function AsyncHarness({ disableWhileBusy }: { disableWhileBusy: boolean }) {
+    const { confirm, dialog } = useConfirm()
+    const [busy, setBusy] = useState(false)
+    const [result, setResult] = useState('none')
+    async function run() {
+      setBusy(true)
+      try {
+        await Promise.resolve()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        setResult(`confirm:${await confirm({ title: 'Finish this workout?', confirmLabel: 'Finish workout' })}`)
+      } finally {
+        setBusy(false)
+      }
+    }
+    return (
+      <div>
+        <button type="button" disabled={disableWhileBusy && busy} onClick={() => void run()}>Finish</button>
+        <p data-testid="result">{result}</p>
+        {dialog}
+      </div>
+    )
+  }
+
+  it('returns focus to the trigger on Escape when the confirm opens after an await', async () => {
+    render(<AsyncHarness disableWhileBusy={false} />)
+    const trigger = screen.getByRole('button', { name: 'Finish' })
+    trigger.focus()
+    fireEvent.click(trigger)
+    trigger.blur() // focus is lost during the async gap, so the dialog sees activeElement === body
+    const dialog = await screen.findByRole('dialog')
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('confirm:false'))
+    expect(trigger).toHaveFocus()
+  })
+
+  it('returns focus to a trigger that was disabled while the dialog was open once it is enabled again', async () => {
+    render(<AsyncHarness disableWhileBusy />)
+    const trigger = screen.getByRole('button', { name: 'Finish' })
+    trigger.focus()
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole('dialog')
+    expect(trigger).toBeDisabled()
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('confirm:false'))
+    await waitFor(() => expect(trigger).toBeEnabled())
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
+  it('does not steal focus back if the user has since moved focus elsewhere', async () => {
+    render(<><AsyncHarness disableWhileBusy /><button type="button">Elsewhere</button></>)
+    const trigger = screen.getByRole('button', { name: 'Finish' })
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    screen.getByRole('button', { name: 'Elsewhere' }).focus()
+
+    await waitFor(() => expect(trigger).toBeEnabled())
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
+  })
+})

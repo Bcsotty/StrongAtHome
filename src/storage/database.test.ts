@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { closeWorkoutDatabase, DatabaseBlockedError, DATABASE_VERSION, openWorkoutDatabase } from './database'
 import { WorkoutRepository } from './repository'
+import { dismissStorageBlocked, getStorageBlockedMessage } from '../storageErrors'
 
 const databaseNames: string[] = []
 const legacySet = {
@@ -131,6 +132,34 @@ it('rejects only after the blocked grace period and does not leave a late connec
   // A newer open would be blocked if the timed-out request leaked its eventual connection.
   const newer = await openNative(name, DATABASE_VERSION + 1)
   newer.close()
+})
+
+it('reports a blocked open app-wide, but not other open failures', async () => {
+  dismissStorageBlocked()
+  const { name, blocker, attempted } = await openLegacyBlocker()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const opening = openWorkoutDatabase(name)
+  opening.catch(() => undefined)
+  try {
+    await attempted
+    await tickIndexedDb()
+    expect(getStorageBlockedMessage()).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(3_000)
+    await expect(opening).rejects.toBeInstanceOf(DatabaseBlockedError)
+    expect(getStorageBlockedMessage()).toBe(new DatabaseBlockedError().message)
+  } finally {
+    vi.useRealTimers()
+    blocker.close()
+    dismissStorageBlocked()
+  }
+
+  const versioned = `upgrade-test-${crypto.randomUUID()}`
+  databaseNames.push(versioned)
+  await openWorkoutDatabase(versioned)
+  const upgraded = await openNative(versioned, DATABASE_VERSION + 1)
+  upgraded.close()
+  await expect(openWorkoutDatabase(versioned)).rejects.toMatchObject({ name: 'VersionError' })
+  expect(getStorageBlockedMessage()).toBeUndefined()
 })
 
 it('allows a blocked upgrade to finish if the other tab closes within the grace period', async () => {

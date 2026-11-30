@@ -1,0 +1,8 @@
+/* App-level "open in another tab" notice. Colours come from --danger / --on-danger (style.css), AA in both themes. */
+.storage-banner { display: grid; gap: 10px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--danger); border-radius: 12px; color: var(--ink); background: color-mix(in srgb, var(--danger) 10%, var(--paper)); }
+.storage-banner p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.storage-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.storage-banner-actions button { min-width: 88px; min-height: 44px; padding: 0 16px; border: 1px solid var(--danger); border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.storage-banner-reload { color: var(--on-danger); background: var(--danger); }
+.storage-banner-dismiss { color: var(--danger); background: transparent; }
+.storage-banner-actions button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

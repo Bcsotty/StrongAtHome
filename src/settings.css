@@ -28,6 +28,12 @@
 .settings-button.settings-danger { border-color: #bb6055; color: #8f362d; background: #fff0ed; }
 .settings-actions { display: grid; gap: 4px; }
 
+/* Destructive "Delete all data": solid danger fill (7:1+ text contrast in both themes via --danger / --on-danger). */
+.settings-delete { margin-top: 18px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); }
+.settings-delete-button { width: 100%; min-height: 48px; margin: 0; padding: 0 14px; border: 1px solid var(--danger); border-radius: 10px; color: var(--on-danger); background: var(--danger); font-size: 15px; font-weight: 800; cursor: pointer; }
+.settings-delete-button:disabled { opacity: .6; cursor: not-allowed; }
+.settings-delete-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
 .settings-theme { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
 .settings-theme legend { padding: 0; margin-bottom: 7px; color: #424a40; font-size: 13px; font-weight: 700; }
 .settings-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

@@ -185,8 +185,7 @@ describe('SettingsPanel export', () => {
 
   it('encourages a first backup when none exists', async () => {
     await renderPanel()
-    expect(screen.getByText(/no backup yet/i)).toBeInTheDocument()
-    expect(screen.getByText(/download a backup/i)).toBeInTheDocument()
+    expect(screen.getByText(/no backup yet\. download a backup/i)).toBeInTheDocument()
   })
 })
 

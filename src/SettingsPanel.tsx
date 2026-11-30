@@ -5,6 +5,7 @@ import type { BackupFile, BackupPreview, ImportMode, LoadUnit, ThemePreference }
 import { MAX_DEFAULT_REST_SECONDS } from './domain/validation'
 import { backupFileName, buildWorkoutCsv, parseBackup, previewBackup, serializeBackup } from './storage/backup'
 import { useConfirm } from './ConfirmDialog'
+import { DeleteDataSection } from './DeleteDataSection'
 import { RestAlertSettings } from './RestAlertSettings'
 import { workoutRepository, type WorkoutRepository } from './storage/repository'
 
@@ -388,6 +389,7 @@ export function SettingsPanel({ repository = workoutRepository, theme, onThemeCh
         {persistState === 'denied' && <p className="workout-message" role="status">The browser did not grant extra protection. Keep a regular backup instead.</p>}
 
         <p className="settings-copy">On iPhone, open this site in Safari, tap the Share button, then choose Add to Home Screen. The Home Screen app can keep its data separate from Safari, so back up before switching between them.</p>
+        <DeleteDataSection repository={repository} />
       </section>
       {dialog}
     </section>
